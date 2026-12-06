@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 
 from .alerts import LivGuardAlerts
 from .coordinator import LivGuardCoordinator
+from .history import async_setup_history_trim
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
@@ -29,6 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LivGuardConfigEntry) -> 
         )
     )
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(async_setup_history_trim(hass, entry))
 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

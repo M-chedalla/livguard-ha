@@ -12,6 +12,8 @@ CONF_LOSSES = "backup_losses"  # % taken off for inverter losses
 DEFAULT_RESERVE = 20
 DEFAULT_LOSSES = 15
 NOMINAL_CELL_V = 3.2  # LFP
+CONF_HISTORY_DAYS = "history_days"  # detailed history to keep for this battery
+DEFAULT_HISTORY_DAYS = 60
 LOAD_AVERAGE_SECONDS = 60  # one load figure for everything: the average over the last minute
 
 # Human names for the battery's live flags (see protocol.PROTECTIONS etc.).

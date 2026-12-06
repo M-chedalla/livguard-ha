@@ -47,13 +47,16 @@ from .alerts import (
     telegram_call,
 )
 from .const import (
+    CONF_HISTORY_DAYS,
     CONF_LOSSES,
     CONF_RESERVE,
+    DEFAULT_HISTORY_DAYS,
     DEFAULT_LOSSES,
     DEFAULT_RESERVE,
     DOMAIN,
     NAME_PREFIX,
 )
+from .history import recorder_keep_days
 from .protocol import SERVICE_UUID
 
 
@@ -121,7 +124,7 @@ class LivGuardOptionsFlow(OptionsFlow):
     """Configure: Telegram alerts on or off, then which alerts to send."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["alerts", "backup"])
+        return self.async_show_menu(step_id="init", menu_options=["alerts", "backup", "history"])
 
     async def async_step_backup(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         options = self.config_entry.options
@@ -144,6 +147,29 @@ class LivGuardOptionsFlow(OptionsFlow):
                     vol.Required(CONF_LOSSES, default=options.get(CONF_LOSSES, DEFAULT_LOSSES)): pct(50),
                 }
             ),
+        )
+
+    async def async_step_history(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        options = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(
+                data={**options, CONF_HISTORY_DAYS: int(user_input[CONF_HISTORY_DAYS])}
+            )
+        keep = recorder_keep_days(self.hass)
+        return self.async_show_form(
+            step_id="history",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_HISTORY_DAYS, default=options.get(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS)
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=1, max=3650, step=1, unit_of_measurement="days", mode=NumberSelectorMode.BOX
+                        )
+                    )
+                }
+            ),
+            description_placeholders={"recorder_days": str(keep) if keep is not None else "?"},
         )
 
     async def async_step_alerts(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

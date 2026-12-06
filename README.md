@@ -155,6 +155,21 @@ measures power on its own side, so the inverter's losses are already in the
 load figure; the losses setting makes the estimate more cautious. Set it to 0
 to leave it out.
 
+## History to keep
+
+**Configure → History to keep** sets how many days of this battery's detailed
+readings to keep (default **60**). Once a night the integration deletes older
+LivGuard readings; hourly averages and energy totals are always kept.
+
+Home Assistant keeps history for its own number of days (10 by default). This
+setting can shorten that for the battery, but not lengthen it. To keep more
+than 10 days, raise it in `configuration.yaml` and restart:
+
+```yaml
+recorder:
+  purge_keep_days: 365
+```
+
 ## Telegram alerts (optional, built in)
 
 The integration can send alerts to Telegram itself: no YAML, no automations.

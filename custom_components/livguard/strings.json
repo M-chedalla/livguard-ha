@@ -70,7 +70,8 @@
         "title": "LivGuard battery settings",
         "menu_options": {
           "alerts": "Telegram alerts",
-          "backup": "Backup time estimate"
+          "backup": "Backup time estimate",
+          "history": "History to keep"
         }
       },
       "backup": {
@@ -83,6 +84,13 @@
         "data_description": {
           "backup_reserve": "Not counted as backup. 20% keeps the battery from running flat.",
           "backup_losses": "Taken off the usable energy. The battery's power reading already includes the inverter's losses, so this makes the estimate more cautious; set 0 to leave it out."
+        }
+      },
+      "history": {
+        "title": "History to keep",
+        "description": "How many days of this battery's detailed readings to keep. Hourly averages and energy totals are always kept. Home Assistant itself keeps history for {recorder_days} days: this can shorten that for the battery, but not lengthen it. To keep more, raise purge_keep_days under recorder: in configuration.yaml.",
+        "data": {
+          "history_days": "Days of detailed history"
         }
       }
     },
