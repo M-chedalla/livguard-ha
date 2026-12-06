@@ -18,13 +18,6 @@
   },
   "options": {
     "step": {
-      "init": {
-        "title": "Telegram alerts",
-        "description": "Send alerts about this battery to Telegram: power cuts, power restored, battery levels, protections and more. You'll pick which ones next.",
-        "data": {
-          "telegram_enabled": "Send Telegram alerts"
-        }
-      },
       "telegram": {
         "title": "Telegram alerts",
         "description": "1. In Telegram, message @BotFather, send /newbot and copy the token it gives you.\n2. Send your new bot any message (for example \"hi\").\n3. Paste the token below. Leave Chat ID empty to use the chat that last messaged the bot, or type it: open api.telegram.org/botYOUR_TOKEN/getUpdates in a browser and copy the number after \"chat\" → \"id\".",
@@ -43,6 +36,8 @@
             "data": {
               "alert_power_cut": "Power cut",
               "alert_power_restored": "Power restored (how long, energy used, average load)",
+              "alert_load_changes": "Load changes during a power cut",
+              "load_change_step": "Alert when the load changes by (W)",
               "alert_battery_levels": "Battery level during a power cut",
               "battery_levels": "Levels to alert at (%)",
               "alert_protections": "Battery protections and faults",
@@ -57,9 +52,37 @@
               "battery_levels": "Comma-separated, e.g. 40, 30, 25, 20, 15, 10, 5. One alert per level per power cut.",
               "alert_protections": "As soon as the battery switches a protection on (for example over-current or too hot), and when it clears.",
               "alert_warnings": "When a warning lasts a minute. At most one every 30 minutes.",
-              "alert_daily_summary": "Lists protection trips logged by the battery since the last summary. Nothing is sent if there were none."
+              "alert_daily_summary": "Lists protection trips logged by the battery since the last summary. Nothing is sent if there were none.",
+              "alert_load_changes": "Compares the average load over 30 seconds with the last one reported. At most one message a minute.",
+              "load_change_step": "For example 50: an alert at +50 W or -50 W from the last reported load."
             }
           }
+        }
+      },
+      "alerts": {
+        "title": "Telegram alerts",
+        "description": "Send alerts about this battery to Telegram: power cuts, power restored, battery levels, protections and more. You'll pick which ones next.",
+        "data": {
+          "telegram_enabled": "Send Telegram alerts"
+        }
+      },
+      "init": {
+        "title": "LivGuard battery settings",
+        "menu_options": {
+          "alerts": "Telegram alerts",
+          "backup": "Backup time estimate"
+        }
+      },
+      "backup": {
+        "title": "Backup time estimate",
+        "description": "How long the battery lasts at the current load (averaged over 5 minutes), shown in Backup time left, on the dashboard and in the alerts. The battery's own figure counts down to empty and stops at 999 minutes; it stays available as a diagnostic sensor.",
+        "data": {
+          "backup_reserve": "Charge to keep in reserve",
+          "backup_losses": "Inverter losses"
+        },
+        "data_description": {
+          "backup_reserve": "Not counted as backup. 20% keeps the battery from running flat.",
+          "backup_losses": "Taken off the usable energy. The battery's power reading already includes the inverter's losses, so this makes the estimate more cautious; set 0 to leave it out."
         }
       }
     },

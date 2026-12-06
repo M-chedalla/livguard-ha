@@ -6,6 +6,14 @@ DOMAIN = "livguard"
 NAME_PREFIX = "MU"
 UPDATE_INTERVAL = timedelta(seconds=8)
 
+# Backup time estimate (Configure -> Backup time estimate).
+CONF_RESERVE = "backup_reserve"  # % of charge kept back, not counted as backup
+CONF_LOSSES = "backup_losses"  # % taken off for inverter losses
+DEFAULT_RESERVE = 20
+DEFAULT_LOSSES = 15
+NOMINAL_CELL_V = 3.2  # LFP
+LOAD_AVERAGE_SECONDS = 300  # average the load over the last 5 minutes
+
 # Human names for the battery's live flags (see protocol.PROTECTIONS etc.).
 PROTECTION_NAMES = {
     "cell_under_voltage": "Cell under-voltage",

@@ -99,7 +99,7 @@ Readings update every 8 seconds.
 | Charge, Charge (precise) | Same % as the app; the precise one has two decimals |
 | Voltage, Current, Power | Current and power are negative while discharging |
 | State | idle, charging, fully charged, discharging, … |
-| Time to full, Backup time left | Minutes |
+| Time to full, Backup time left | Minutes; the `display` attribute shows "45 min" or "19 h 21 min". Backup time left is estimated by the integration (see below); the battery's own figure is a diagnostic sensor |
 | Remaining capacity, Health, Cycles | |
 | Cell 1–8, cell max/min/average/spread | Per-cell voltages |
 | Temperatures | Pack max/min, BMS, board, measurement chip |
@@ -136,11 +136,29 @@ It uses the default entity IDs (`sensor.livguard_battery_…`). If you renamed
 the device, search-and-replace `livguard_battery_` first. The energy charts
 fill in from the day you install.
 
+## Backup time estimate
+
+The battery's own "backup time" counts down to completely empty and can't go
+above 999 minutes (16 h 39 min). **Backup time left** is the integration's own
+estimate instead:
+
+```
+usable Ah = full capacity x (charge % - reserve %)
+usable Wh = usable Ah x 3.2 V x cells x (1 - inverter losses %)
+backup    = usable Wh / load W     (load averaged over the last 5 minutes)
+```
+
+Set both in **Configure → Backup time estimate**: the charge to keep in
+reserve (default **20%**) and inverter losses (default **15%**). The battery
+measures power on its own side, so the inverter's losses are already in the
+load figure; the losses setting makes the estimate more cautious. Set it to 0
+to leave it out.
+
 ## Telegram alerts (optional, built in)
 
 The integration can send alerts to Telegram itself: no YAML, no automations.
 Turn them on in **Settings → Devices & services → LivGuard Lithium Battery →
-Configure**:
+Configure → Telegram alerts**:
 
 1. **Send Telegram alerts:** on or off.
 2. If on, enter:
@@ -155,6 +173,7 @@ Configure**:
 |---|---|
 | Power cut | The battery has been supplying power for 20 s (mains is off): charge, load, backup time left |
 | Power restored | Mains has been back for 30 s: how long the cut lasted, Wh used, average W |
+| Load changes | During a power cut, when the load moves by your step (default 50 W) from the last one reported, with the new backup time. Uses a 30 s average, at most one a minute |
 | Battery level | During a power cut, once per level you choose (default 40, 30, 25, 20, 15, 10, 5%) |
 | Protections and faults | As soon as the battery switches a protection on (over-current, too hot, …) or reports a fault, and when it clears |
 | Warnings | A battery warning that lasts a minute; at most one every 30 minutes |

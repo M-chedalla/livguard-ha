@@ -73,12 +73,14 @@ views:
       entity: sensor.livguard_battery_backup_time_left
       name: Backup left
       icon: mdi:timer-sand
+      state_content: display
       grid_options:
         columns: 6
     - type: tile
       entity: sensor.livguard_battery_time_to_full
       name: Time to full
       icon: mdi:battery-clock
+      state_content: display
       grid_options:
         columns: 6
     - type: history-graph

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import logging
 import time
 from typing import Any
@@ -15,6 +16,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .const import LOAD_AVERAGE_SECONDS
+from .estimate import backup_minutes
 from .const import DOMAIN, UPDATE_INTERVAL
 from .session import LivGuardError, LivGuardSession
 
@@ -46,6 +49,7 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._warranty: dict[str, Any] = {}
         self._warranty_at: float | None = None
         self.alerts: Any = None  # LivGuardAlerts, set up in __init__.py
+        self._load: deque[tuple[float, float]] = deque()
 
     async def _async_update_data(self) -> dict[str, Any]:
         async with self._lock:
@@ -65,7 +69,9 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         await asyncio.sleep(RETRY_DELAY)
                     continue
                 self._last_ok = time.monotonic()
-                return {**self._warranty, **data}
+                data = {**self._warranty, **data}
+                self._add_backup_estimate(data)
+                return data
 
             if (
                 self.data is not None
@@ -75,6 +81,33 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("Read failed again (%s), keeping the last reading", error)
                 return self.data
             raise UpdateFailed(f"Could not read the battery: {error}") from error
+
+    def _add_backup_estimate(self, data: dict[str, Any]) -> None:
+        """Replace the battery's backup time with our own estimate.
+
+        The battery's figure counts the charge down to empty and tops out at 999 min.
+        Ours keeps a reserve (default 20 %) and takes off inverter losses (default 15 %):
+
+            usable Ah  = full Ah x (charge % - reserve %) / 100
+            usable Wh  = usable Ah x nominal voltage (3.2 V x cells)
+            minutes    = usable Wh x (1 - losses %) / average load W x 60
+
+        The load is the battery's own power reading, averaged over the last 5 minutes
+        of discharging. Not discharging: 0, as the battery reports.
+        """
+        data["backup_time_bms"] = data.get("backup_time")
+        options = self.config_entry.options if self.config_entry else {}
+        now = time.monotonic()
+        current, power = data.get("current"), data.get("power")
+        if current is None or power is None or current >= -0.5:
+            self._load.clear()
+            data["backup_time"] = 0
+            return
+        self._load.append((now, -power))
+        while self._load and now - self._load[0][0] > LOAD_AVERAGE_SECONDS:
+            self._load.popleft()
+        load_w = sum(w for _, w in self._load) / len(self._load)
+        data["backup_time"] = backup_minutes(data, load_w, options)
 
     async def _maybe_read_warranty(self) -> None:
         now = time.monotonic()

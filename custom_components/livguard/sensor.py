@@ -119,6 +119,11 @@ SENSORS: tuple[SensorEntityDescription, ...] = (
     _minutes("time_to_full", "Time to full"),
     _minutes("backup_time", "Backup time left"),
     SensorEntityDescription(
+        key="backup_time_bms", name="Backup time left (battery's own)",
+        native_unit_of_measurement=UnitOfTime.MINUTES, device_class=SensorDeviceClass.DURATION,
+        state_class=MEAS, entity_category=DIAG,
+    ),
+    SensorEntityDescription(
         key="remaining_capacity", name="Remaining capacity", native_unit_of_measurement="Ah",
         state_class=MEAS, suggested_display_precision=1, icon="mdi:battery-50",
     ),
@@ -226,6 +231,13 @@ class LivGuardSensor(_Base):
         if key == "soc_raw" and data.get("eatron_raw"):
             # Raw Eatron algorithm values, unscaled (meaning still being worked out).
             return {f"eatron_{k}": v for k, v in data["eatron_raw"].items()}
+        if key in ("time_to_full", "backup_time", "backup_time_bms"):
+            # "45 min" under an hour, "19 h 21 min" from an hour up.
+            mins = data.get(key)
+            if mins is None:
+                return None
+            mins = int(mins)
+            return {"display": f"{mins // 60} h {mins % 60} min" if mins >= 60 else f"{mins} min"}
         if key != "soc" or data.get("soc_precise") is None:
             return None
         return {"display": f"{data['soc']}% ({data['soc_precise']:.2f}%)"}

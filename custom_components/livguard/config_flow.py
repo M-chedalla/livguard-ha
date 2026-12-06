@@ -21,6 +21,9 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -33,15 +36,24 @@ from .alerts import (
     CONF_CHAT,
     CONF_ENABLED,
     CONF_LEVELS,
+    CONF_LOAD_STEP,
     CONF_SUMMARY_TIME,
     CONF_TOKEN,
     DEFAULT_LEVELS,
+    DEFAULT_LOAD_STEP,
     DEFAULT_SUMMARY_TIME,
     TelegramError,
     parse_levels,
     telegram_call,
 )
-from .const import DOMAIN, NAME_PREFIX
+from .const import (
+    CONF_LOSSES,
+    CONF_RESERVE,
+    DEFAULT_LOSSES,
+    DEFAULT_RESERVE,
+    DOMAIN,
+    NAME_PREFIX,
+)
 from .protocol import SERVICE_UUID
 
 
@@ -109,13 +121,39 @@ class LivGuardOptionsFlow(OptionsFlow):
     """Configure: Telegram alerts on or off, then which alerts to send."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["alerts", "backup"])
+
+    async def async_step_backup(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        options = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(
+                data={
+                    **options,
+                    CONF_RESERVE: int(user_input[CONF_RESERVE]),
+                    CONF_LOSSES: int(user_input[CONF_LOSSES]),
+                }
+            )
+        pct = lambda hi: NumberSelector(  # noqa: E731
+            NumberSelectorConfig(min=0, max=hi, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
+        )
+        return self.async_show_form(
+            step_id="backup",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_RESERVE, default=options.get(CONF_RESERVE, DEFAULT_RESERVE)): pct(90),
+                    vol.Required(CONF_LOSSES, default=options.get(CONF_LOSSES, DEFAULT_LOSSES)): pct(50),
+                }
+            ),
+        )
+
+    async def async_step_alerts(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         options = self.config_entry.options
         if user_input is not None:
             if not user_input[CONF_ENABLED]:
                 return self.async_create_entry(data={**options, CONF_ENABLED: False})
             return await self.async_step_telegram()
         return self.async_show_form(
-            step_id="init",
+            step_id="alerts",
             data_schema=vol.Schema(
                 {vol.Required(CONF_ENABLED, default=options.get(CONF_ENABLED, False)): bool}
             ),
@@ -158,6 +196,7 @@ class LivGuardOptionsFlow(OptionsFlow):
                         CONF_CHAT: chat,
                         **{k: bool(alerts.get(k, True)) for k in ALERT_KEYS},
                         CONF_LEVELS: levels,
+                        CONF_LOAD_STEP: int(alerts.get(CONF_LOAD_STEP, DEFAULT_LOAD_STEP)),
                         CONF_SUMMARY_TIME: alerts.get(CONF_SUMMARY_TIME) or DEFAULT_SUMMARY_TIME,
                     }
                 )
@@ -168,12 +207,19 @@ class LivGuardOptionsFlow(OptionsFlow):
                 CONF_CHAT: chat,
                 **{k: alerts.get(k, True) for k in ALERT_KEYS},
                 CONF_LEVELS: alerts.get(CONF_LEVELS, DEFAULT_LEVELS),
+                CONF_LOAD_STEP: alerts.get(CONF_LOAD_STEP, DEFAULT_LOAD_STEP),
                 CONF_SUMMARY_TIME: alerts.get(CONF_SUMMARY_TIME) or DEFAULT_SUMMARY_TIME,
             }
 
         alert_fields: dict[Any, Any] = {}
         for key in ALERT_KEYS:
             alert_fields[vol.Required(key, default=options.get(key, True))] = bool
+            if key == "alert_load_changes":
+                alert_fields[
+                    vol.Required(CONF_LOAD_STEP, default=options.get(CONF_LOAD_STEP, DEFAULT_LOAD_STEP))
+                ] = NumberSelector(
+                    NumberSelectorConfig(min=10, max=2000, step=10, unit_of_measurement="W", mode=NumberSelectorMode.BOX)
+                )
             if key == "alert_battery_levels":
                 alert_fields[vol.Required(CONF_LEVELS, default=options.get(CONF_LEVELS, DEFAULT_LEVELS))] = str
         alert_fields[
