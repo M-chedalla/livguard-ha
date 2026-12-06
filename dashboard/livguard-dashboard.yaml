@@ -69,6 +69,12 @@ views:
       grid_options:
         columns: 6
     - type: tile
+      entity: sensor.livguard_battery_cell_voltage_spread
+      name: Cell spread
+      icon: mdi:arrow-expand-vertical
+      grid_options:
+        columns: 6
+    - type: tile
       entity: sensor.livguard_battery_remaining_capacity
       name: Remaining
       icon: mdi:battery-50
