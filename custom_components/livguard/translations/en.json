@@ -27,7 +27,7 @@
       },
       "telegram": {
         "title": "Telegram alerts",
-        "description": "1. In Telegram, message @BotFather, send /newbot and copy the token it gives you.\n2. Send your new bot any message (for example \"hi\").\n3. Paste the token below. Leave Chat ID empty to use the chat that last messaged the bot, or type it (find it at https://api.telegram.org/bot<token>/getUpdates, after \"chat\":{\"id\":).",
+        "description": "1. In Telegram, message @BotFather, send /newbot and copy the token it gives you.\n2. Send your new bot any message (for example \"hi\").\n3. Paste the token below. Leave Chat ID empty to use the chat that last messaged the bot, or type it: open api.telegram.org/botYOUR_TOKEN/getUpdates in a browser and copy the number after \"chat\" → \"id\".",
         "data": {
           "bot_token": "Bot token",
           "chat_id": "Chat ID",
