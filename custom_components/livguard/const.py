@@ -12,7 +12,7 @@ CONF_LOSSES = "backup_losses"  # % taken off for inverter losses
 DEFAULT_RESERVE = 20
 DEFAULT_LOSSES = 15
 NOMINAL_CELL_V = 3.2  # LFP
-LOAD_AVERAGE_SECONDS = 300  # average the load over the last 5 minutes
+LOAD_AVERAGE_SECONDS = 60  # one load figure for everything: the average over the last minute
 
 # Human names for the battery's live flags (see protocol.PROTECTIONS etc.).
 PROTECTION_NAMES = {

@@ -25,7 +25,6 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, FAULT_NAMES, PROTECTION_NAMES, WARNING_NAMES
-from .estimate import backup_minutes
 from .protocol import TRIP_COUNTERS
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,8 +71,7 @@ WARNING_HOLD = 60  # a warning must last this long
 WARNING_GAP = 30 * 60  # at most one warning message per 30 min
 BALANCE_START = 30  # balancing on this long = a run started
 BALANCE_END = 120  # off this long = the run finished
-LOAD_WINDOW = 30  # load-change alerts compare the last 30 s average...
-LOAD_MIN_GAP = 60  # ...and send at most one a minute
+LOAD_MIN_GAP = 60  # at most one load-change message a minute
 
 PROTECTION_HINTS = {
     "Cell under-voltage": "A cell is too low: the battery is flat.",
@@ -199,7 +197,6 @@ class LivGuardAlerts:
         self._warn_pending: tuple[frozenset[str], float] | None = None
         self._bal_on_since: float | None = None
         self._bal_off_since: float | None = None
-        self._load_window: list[tuple[float, float]] = []
         self.set_options(options)
 
     # ---- set-up -------------------------------------------------------
@@ -326,6 +323,9 @@ class LivGuardAlerts:
         return int(d.get("backup_time") or 0)
 
     def _watts(self, d: dict[str, Any]) -> int:
+        # The Average load sensor's value, so alerts match the dashboard.
+        if d.get("load_avg") is not None:
+            return int(d["load_avg"])
         return round(abs(d.get("power") or 0))
 
     def _vitals(self, d: dict[str, Any]) -> str:
@@ -344,8 +344,6 @@ class LivGuardAlerts:
             self._neg_since = None
             self._pos_since = self._pos_since or now
         load_w = max(-(d.get("power") or 0.0), 0.0)
-        if not discharging:
-            self._load_window.clear()
 
         if self._outage is None:
             if discharging and now - self._neg_since >= CUT_AFTER:
@@ -356,7 +354,7 @@ class LivGuardAlerts:
                     "last": now,
                     "last_w": load_w,
                     "level": None,
-                    "load_ref": load_w,
+                    "load_ref": self._watts(d),
                     "load_sent": now,
                 }
                 self._save()
@@ -382,7 +380,7 @@ class LivGuardAlerts:
             self._save()
 
         if discharging:
-            self._load_change(d, now, load_w)
+            self._load_change(d, now)
             self._battery_level(d)
         elif now - self._pos_since >= RESTORE_AFTER:
             secs = max(self._pos_since - outage["start"], 1)
@@ -403,13 +401,9 @@ class LivGuardAlerts:
                 f"Battery at {self._charge(d)}.",
             )
 
-    def _load_change(self, d: dict[str, Any], now: float, load_w: float) -> None:
-        """During a power cut: tell when the load has moved by the step (default 50 W)."""
-        self._load_window.append((now, load_w))
-        self._load_window = [(t, w) for t, w in self._load_window if now - t <= LOAD_WINDOW]
-        if len(self._load_window) < 2:
-            return
-        avg = sum(w for _, w in self._load_window) / len(self._load_window)
+    def _load_change(self, d: dict[str, Any], now: float) -> None:
+        """During a power cut: tell when the Average load has moved by the step (default 50 W)."""
+        avg = self._watts(d)
         outage = self._outage
         ref = outage.get("load_ref")
         if ref is None:
@@ -425,7 +419,7 @@ class LivGuardAlerts:
             f"🔌 Load {'up' if diff > 0 else 'down'} {diff:+d} W: now {round(avg)} W (was {round(ref)} W). "
             f"Battery at {self._charge(d)}."
         )
-        if (m := backup_minutes(d, avg, self._options)) is not None and m > 0:
+        if (m := self._backup(d)) > 0:
             text += f" About {_fmt_minutes(m)} of backup left at this load."
         self._send(ALERT_LOAD, text)
 

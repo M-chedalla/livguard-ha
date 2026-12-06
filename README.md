@@ -98,6 +98,7 @@ Readings update every 8 seconds.
 |---|---|
 | Charge, Charge (precise) | Same % as the app; the precise one has two decimals |
 | Voltage, Current, Power | Current and power are negative while discharging |
+| Average load | The load on the battery during a power cut, averaged over the last minute. Backup time, the dashboard and every Telegram alert use this same figure, so the numbers always match |
 | State | idle, charging, fully charged, discharging, … |
 | Time to full, Backup time left | Minutes; the `display` attribute shows "45 min" or "19 h 21 min". Backup time left is estimated by the integration (see below); the battery's own figure is a diagnostic sensor |
 | Remaining capacity, Health, Cycles | |
@@ -145,7 +146,7 @@ estimate instead:
 ```
 usable Ah = full capacity x (charge % - reserve %)
 usable Wh = usable Ah x 3.2 V x cells x (1 - inverter losses %)
-backup    = usable Wh / load W     (load averaged over the last 5 minutes)
+backup    = usable Wh / Average load W     (load averaged over the last minute)
 ```
 
 Set both in **Configure → Backup time estimate**: the charge to keep in

@@ -92,8 +92,10 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             usable Wh  = usable Ah x nominal voltage (3.2 V x cells)
             minutes    = usable Wh x (1 - losses %) / average load W x 60
 
-        The load is the battery's own power reading, averaged over the last 5 minutes
-        of discharging. Not discharging: 0, as the battery reports.
+        The load is the battery's own power reading, averaged over the last minute of
+        discharging, and published as "load_avg" (the Average load sensor). The
+        sensors, dashboard and Telegram alerts all use these same two numbers.
+        Not discharging: load 0 and backup 0, as the battery reports.
         """
         data["backup_time_bms"] = data.get("backup_time")
         options = self.config_entry.options if self.config_entry else {}
@@ -101,12 +103,14 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         current, power = data.get("current"), data.get("power")
         if current is None or power is None or current >= -0.5:
             self._load.clear()
+            data["load_avg"] = 0
             data["backup_time"] = 0
             return
         self._load.append((now, -power))
         while self._load and now - self._load[0][0] > LOAD_AVERAGE_SECONDS:
             self._load.popleft()
         load_w = sum(w for _, w in self._load) / len(self._load)
+        data["load_avg"] = round(load_w)
         data["backup_time"] = backup_minutes(data, load_w, options)
 
     async def _maybe_read_warranty(self) -> None:

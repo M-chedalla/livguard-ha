@@ -54,6 +54,11 @@ views:
       grid_options:
         columns: 6
     - type: tile
+      entity: sensor.livguard_battery_average_load
+      name: Average load
+      grid_options:
+        columns: 6
+    - type: tile
       entity: sensor.livguard_battery_current
       name: Current
       grid_options:
@@ -157,7 +162,7 @@ views:
         {%- set mins = ((now() - started).total_seconds() // 60) | int %}
         ### ⚡ Power cut now
         Since **{{ (started | as_local).strftime('%H:%M') }}** ({{ mins // 60 }} h {{ mins % 60 }} min),
-        using **{{ states('sensor.livguard_battery_power') | float(0) | abs | round(0) | int }} W**,
+        using **{{ states('sensor.livguard_battery_average_load') | int(0) }} W**,
         battery at **{{ pct }}**.
         {%- elif last and last.state not in ['unknown', 'unavailable'] %}
         {%- set a = last.attributes %}

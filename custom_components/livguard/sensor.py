@@ -113,6 +113,13 @@ SENSORS: tuple[SensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.POWER, state_class=MEAS, suggested_display_precision=0,
     ),
     SensorEntityDescription(
+        # Load on the battery during a power cut, averaged over the last minute. The
+        # backup time and every Telegram alert use this same figure.
+        key="load_avg", name="Average load", native_unit_of_measurement=W,
+        device_class=SensorDeviceClass.POWER, state_class=MEAS, suggested_display_precision=0,
+        icon="mdi:home-lightning-bolt-outline",
+    ),
+    SensorEntityDescription(
         key="state", name="State", device_class=SensorDeviceClass.ENUM,
         options=[*STATES.values(), "unknown"], icon="mdi:battery-sync",
     ),
