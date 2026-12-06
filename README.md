@@ -12,7 +12,20 @@ probably work; please open an issue either way.
 
 ## Install
 
-### With HACS (recommended, one click)
+### Home Assistant 2026.11 and newer: Marketplace
+
+Home Assistant's built-in **Marketplace** replaced HACS in 2026.11.
+
+1. Go to **Settings → Marketplace**. The first time, accept the warning and
+   connect your GitHub account when asked (needed for repositories added by
+   link).
+2. Click **Add from link**, enter `M-chedalla/livguard-ha`, and click **Add**.
+3. Open **LivGuard Lithium Battery** in the list, click **Install**, then
+   restart Home Assistant when the Repairs notice asks.
+
+New versions appear under **Settings → Updates**.
+
+### Older versions: HACS (one click)
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-chedalla&repository=livguard-ha&category=integration)
 
