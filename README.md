@@ -1,3 +1,5 @@
+<p align="center"><img src="custom_components/livguard/brand/icon@2x.png" width="160" alt="LivGuard Lithium Battery icon"></p>
+
 # LivGuard Lithium Battery for Home Assistant
 
 Reads a LivGuard lithium inverter battery (the kind the **LivMonitor 360** app
