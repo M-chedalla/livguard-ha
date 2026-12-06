@@ -186,6 +186,7 @@ async def async_setup_entry(
         LivGuardActiveSensor(coordinator, "faults", "Active faults", FAULT_NAMES, "mdi:alert-octagon"),
         LivGuardEnergySensor(coordinator, "energy_charged", "Energy charged", 1),
         LivGuardEnergySensor(coordinator, "energy_discharged", "Energy discharged", -1),
+        LivGuardLastPowerCutSensor(coordinator),
     ]
     async_add_entities(entities)
 
@@ -285,3 +286,29 @@ class LivGuardEnergySensor(_Base, RestoreSensor):
         else:
             self._last = None
         super()._handle_coordinator_update()
+
+
+class LivGuardLastPowerCutSensor(_Base):
+    """Length of the last finished power cut, with when, Wh used and average W."""
+
+    _attr_name = "Last power cut"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_icon = "mdi:transmission-tower-off"
+
+    def __init__(self, coordinator: LivGuardCoordinator) -> None:
+        super().__init__(coordinator, "last_power_cut")
+
+    def _last(self) -> dict | None:
+        alerts = self.coordinator.alerts
+        return alerts.last_outage if alerts is not None else None
+
+    @property
+    def native_value(self):
+        last = self._last()
+        return last["minutes"] if last else None
+
+    @property
+    def extra_state_attributes(self):
+        last = self._last()
+        return {k: v for k, v in last.items() if k != "minutes"} if last else None

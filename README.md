@@ -104,6 +104,8 @@ Readings update every 8 seconds.
 | Energy charged / Energy discharged | kWh totals, ready for the Energy dashboard |
 | Lifetime totals, hours charging/on backup, protection trip counters, firmware | Read from the battery once a minute |
 | Charging, Power cut | On/off sensors. Power cut is on while the battery is discharging (mains off) |
+| Mains power | On/off, steadied like the alerts (off after 20 s of discharging, on after 30 s without). While off: when the cut started and Wh used so far |
+| Last power cut | Minutes, with start, end, Wh used and average W |
 | Cell balancing, charge/discharge switch, immobilised | Status |
 | Protection / warning / fault flags | One diagnostic sensor per flag the BMS reports |
 
@@ -114,6 +116,23 @@ going out".
 **Apple Home:** add *Power cut* to the HomeKit Bridge integration. Apple Home
 shows it as a contact sensor (open during a power cut) with the battery level,
 charging state and low-battery warning attached.
+
+## Dashboard
+
+[`dashboard/livguard-dashboard.yaml`](dashboard/livguard-dashboard.yaml) is a
+ready-made dashboard: charge gauge and live tiles, 24 h charge and power graph,
+energy charged and used (today, per hour, per day), power cuts (now / last one,
+7-day timeline, log), health and temperatures, and all 8 cells with bars.
+
+1. **Settings → Dashboards → Add dashboard → New dashboard from scratch**,
+   name it (for example *Inverter battery*) and open it.
+2. Click the **pencil** (edit), then **⋮ → Raw configuration editor**.
+3. Replace everything with the contents of `livguard-dashboard.yaml` and
+   click **Save**.
+
+It uses the default entity IDs (`sensor.livguard_battery_…`). If you renamed
+the device, search-and-replace `livguard_battery_` first. The energy charts
+fill in from the day you install.
 
 ## Telegram alerts (optional, built in)
 

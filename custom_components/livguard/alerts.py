@@ -150,6 +150,10 @@ async def telegram_call(
     return body.get("result")
 
 
+def _iso(ts: float) -> str:
+    return dt_util.utc_from_timestamp(ts).isoformat()
+
+
 def _fmt_minutes(mins: int) -> str:
     return f"{mins // 60} h {mins % 60} min" if mins >= 60 else f"{mins} min"
 
@@ -176,6 +180,7 @@ class LivGuardAlerts:
         self._balancing: dict[str, Any] | None = None
         self._trips: dict[str, Any] | None = None
         self._last_warning_sent: float | None = None
+        self._last_outage: dict[str, Any] | None = None
         # Only in memory.
         self._neg_since: float | None = None
         self._pos_since: float | None = None
@@ -195,6 +200,7 @@ class LivGuardAlerts:
         self._balancing = saved.get("balancing")
         self._trips = saved.get("trips")
         self._last_warning_sent = saved.get("last_warning_sent")
+        self._last_outage = saved.get("last_outage")
 
     @callback
     def set_options(self, options: dict[str, Any]) -> None:
@@ -224,6 +230,26 @@ class LivGuardAlerts:
             self._options.get(CONF_ENABLED) and self._options.get(CONF_TOKEN) and self._options.get(CONF_CHAT)
         )
 
+    # ---- for the Mains power and Last power cut entities ---------------
+
+    @property
+    def in_outage(self) -> bool:
+        """A power cut is going on (discharging for 20 s, not yet back for 30 s)."""
+        return self._outage is not None
+
+    @property
+    def outage_info(self) -> dict[str, Any] | None:
+        if self._outage is None:
+            return None
+        return {
+            "power_cut_started": _iso(self._outage["start"]),
+            "energy_used_wh": round(self._outage["wh"]),
+        }
+
+    @property
+    def last_outage(self) -> dict[str, Any] | None:
+        return self._last_outage
+
     def _on(self, key: str) -> bool:
         return self.enabled and self._options.get(key, True)
 
@@ -233,6 +259,7 @@ class LivGuardAlerts:
             "balancing": self._balancing,
             "trips": self._trips,
             "last_warning_sent": self._last_warning_sent,
+            "last_outage": self._last_outage,
         }
 
     def _save(self) -> None:
@@ -337,6 +364,13 @@ class LivGuardAlerts:
             secs = max(self._pos_since - outage["start"], 1)
             wh = outage["wh"]
             self._outage = None
+            self._last_outage = {
+                "minutes": round(secs / 60),
+                "started": _iso(outage["start"]),
+                "ended": _iso(self._pos_since),
+                "energy_used_wh": round(wh),
+                "average_w": round(wh / (secs / 3600)),
+            }
             self._save()
             self._send(
                 ALERT_RESTORED,

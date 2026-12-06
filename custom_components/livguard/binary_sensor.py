@@ -98,13 +98,45 @@ BINARY_SENSORS = (
 )
 
 
+class LivGuardMainsSensor(CoordinatorEntity[LivGuardCoordinator], BinarySensorEntity):
+    """Mains power on/off, debounced like the alerts: off after 20 s of discharging,
+    on again after 30 s without. While off, says when the cut started and the Wh used."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Mains power"
+    _attr_device_class = BinarySensorDeviceClass.POWER
+
+    def __init__(self, coordinator: LivGuardCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.address}_mains_power"
+        self._attr_device_info = DeviceInfo(
+            connections={(CONNECTION_BLUETOOTH, coordinator.address)},
+            name="LivGuard Battery",
+            manufacturer="LivGuard",
+            model="Lithium inverter battery",
+        )
+
+    @property
+    def is_on(self) -> bool | None:
+        if self.coordinator.data is None or self.coordinator.alerts is None:
+            return None
+        return not self.coordinator.alerts.in_outage
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        alerts = self.coordinator.alerts
+        return alerts.outage_info if alerts is not None else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: LivGuardConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(LivGuardBinarySensor(coordinator, d) for d in BINARY_SENSORS)
+    async_add_entities(
+        [*(LivGuardBinarySensor(coordinator, d) for d in BINARY_SENSORS), LivGuardMainsSensor(coordinator)]
+    )
 
 
 class LivGuardBinarySensor(CoordinatorEntity[LivGuardCoordinator], BinarySensorEntity):

@@ -1,0 +1,316 @@
+# LivGuard battery dashboard for Home Assistant.
+#
+# To use it:
+#   1. Settings -> Dashboards -> Add dashboard -> New dashboard from scratch.
+#      Name it (for example "Inverter battery") and open it.
+#   2. Click the pencil (Edit dashboard), then the three dots -> Raw configuration editor.
+#   3. Replace everything there with this file's contents and click Save.
+#
+# It uses the entity IDs the integration creates for a device named
+# "LivGuard Battery" (sensor.livguard_battery_...). If you renamed the device,
+# search-and-replace "livguard_battery_" with your prefix first.
+views:
+- title: Battery
+  path: battery
+  icon: mdi:home-battery
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Inverter battery
+      icon: mdi:home-battery
+      badges:
+      - type: entity
+        entity: sensor.livguard_battery_charge
+        state_content: display
+    - type: gauge
+      entity: sensor.livguard_battery_charge
+      name: Charge
+      min: 0
+      max: 100
+      needle: false
+      severity:
+        green: 50
+        yellow: 20
+        red: 0
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: sensor.livguard_battery_state
+      name: Status
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: binary_sensor.livguard_battery_mains_power
+      name: Mains power
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_power
+      name: Power
+      icon: mdi:flash
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_current
+      name: Current
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_voltage
+      name: Voltage
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_remaining_capacity
+      name: Remaining
+      icon: mdi:battery-50
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_backup_time_left
+      name: Backup left
+      icon: mdi:timer-sand
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_time_to_full
+      name: Time to full
+      icon: mdi:battery-clock
+      grid_options:
+        columns: 6
+    - type: history-graph
+      title: Charge and power (24 h)
+      hours_to_show: 24
+      entities:
+      - entity: sensor.livguard_battery_charge
+        name: Charge
+      - entity: sensor.livguard_battery_power
+        name: Power
+  - type: grid
+    cards:
+    - type: heading
+      heading: Energy
+      icon: mdi:lightning-bolt
+    - type: statistic
+      entity: sensor.livguard_battery_energy_charged
+      name: Charged today
+      icon: mdi:battery-arrow-up
+      period:
+        calendar:
+          period: day
+      stat_type: change
+      grid_options:
+        columns: 6
+    - type: statistic
+      entity: sensor.livguard_battery_energy_discharged
+      name: Used today
+      icon: mdi:battery-arrow-down
+      period:
+        calendar:
+          period: day
+      stat_type: change
+      grid_options:
+        columns: 6
+    - type: statistics-graph
+      title: Per hour, today (kWh)
+      chart_type: bar
+      period: hour
+      days_to_show: 1
+      stat_types:
+      - change
+      hide_legend: false
+      entities:
+      - entity: sensor.livguard_battery_energy_charged
+        name: Charged
+      - entity: sensor.livguard_battery_energy_discharged
+        name: Used
+    - type: statistics-graph
+      title: Per day, last 7 days (kWh)
+      chart_type: bar
+      period: day
+      days_to_show: 7
+      stat_types:
+      - change
+      entities:
+      - entity: sensor.livguard_battery_energy_charged
+        name: Charged
+      - entity: sensor.livguard_battery_energy_discharged
+        name: Used
+  - type: grid
+    cards:
+    - type: heading
+      heading: Power cuts
+      icon: mdi:transmission-tower-off
+    - type: markdown
+      content: |
+        {%- set mains = states.binary_sensor.livguard_battery_mains_power %}
+        {%- set last = states.sensor.livguard_battery_last_power_cut %}
+        {%- set pct = state_attr('sensor.livguard_battery_charge', 'display') or (states('sensor.livguard_battery_charge') ~ '%') %}
+        {%- if mains and mains.state == 'off' %}
+        {%- set since = mains.attributes.power_cut_started %}
+        {%- set started = as_datetime(since) if since else mains.last_changed %}
+        {%- set mins = ((now() - started).total_seconds() // 60) | int %}
+        ### ⚡ Power cut now
+        Since **{{ (started | as_local).strftime('%H:%M') }}** ({{ mins // 60 }} h {{ mins % 60 }} min),
+        using **{{ states('sensor.livguard_battery_power') | float(0) | abs | round(0) | int }} W**,
+        battery at **{{ pct }}**.
+        {%- elif last and last.state not in ['unknown', 'unavailable'] %}
+        {%- set a = last.attributes %}
+        {%- set st = as_datetime(a.started) | as_local %}
+        {%- set en = as_datetime(a.ended) | as_local %}
+        {%- set mins = last.state | int(0) %}
+        ### Last power cut
+        **{{ st.strftime('%a %d %b') }}**, {{ st.strftime('%H:%M') }} → {{ en.strftime('%H:%M') }}
+        · **{{ mins // 60 }} h {{ mins % 60 }} min**
+
+        Used **{{ a.energy_used_wh }} Wh**, average **{{ a.average_w }} W**
+        {%- else %}
+        ### No power cuts recorded yet
+        {%- endif %}
+    - type: history-graph
+      title: Mains power, last 7 days
+      hours_to_show: 168
+      entities:
+      - entity: binary_sensor.livguard_battery_mains_power
+        name: Mains
+    - type: logbook
+      title: Recent power cuts
+      hours_to_show: 168
+      target:
+        entity_id:
+        - binary_sensor.livguard_battery_mains_power
+  - type: grid
+    cards:
+    - type: heading
+      heading: Health and temperature
+      icon: mdi:heart-pulse
+    - type: tile
+      entity: sensor.livguard_battery_health
+      name: Health
+      icon: mdi:heart-pulse
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cycles
+      name: Cycles
+      icon: mdi:battery-sync
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_temperature_max
+      name: Temperature max
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_temperature_min
+      name: Temperature min
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_bms_temperature
+      name: BMS temperature
+      icon: mdi:chip
+      grid_options:
+        columns: 12
+  - type: grid
+    cards:
+    - type: heading
+      heading: Battery cells
+      icon: mdi:car-battery
+    - type: tile
+      entity: sensor.livguard_battery_cell_voltage_spread
+      name: Spread (highest − lowest)
+      icon: mdi:arrow-expand-vertical
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: sensor.livguard_battery_cell_1
+      name: Cell 1
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_2
+      name: Cell 2
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_3
+      name: Cell 3
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_4
+      name: Cell 4
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_5
+      name: Cell 5
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_6
+      name: Cell 6
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_7
+      name: Cell 7
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.livguard_battery_cell_8
+      name: Cell 8
+      icon: mdi:battery-outline
+      features_position: bottom
+      features:
+      - type: bar-gauge
+        min: 3.2
+        max: 3.6
+      grid_options:
+        columns: 6
