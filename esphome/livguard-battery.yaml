@@ -1,0 +1,222 @@
+# LivGuard lithium battery -> Home Assistant, via an ESP32 over Bluetooth.
+# Put livguard.h next to this file. Close the LivMonitor 360 app while this
+# runs: the battery accepts one Bluetooth connection at a time.
+
+substitutions:
+  battery_mac: "XX:XX:XX:XX:XX:XX"  # your battery's Bluetooth address
+  service_uuid: "18424398-7cbc-11e9-8f9e-2a86e4085a59"
+  write_uuid: "2d86686a-53dc-25b3-0c4a-f0e10c8dee20"
+  notify_uuid: "15005991-b131-3396-014c-664c9867b917"
+
+esphome:
+  name: livguard-battery
+  friendly_name: LivGuard Battery
+  includes:
+    - livguard.h
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "LivGuard Battery Fallback"
+
+captive_portal:
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+
+globals:
+  - id: lg_auth_msg
+    type: std::vector<uint8_t>
+  - id: lg_auth_pending
+    type: bool
+    initial_value: "false"
+  - id: lg_auth_sent
+    type: bool
+    initial_value: "false"
+
+ble_client:
+  - mac_address: ${battery_mac}
+    id: livguard
+    on_connect:
+      then:
+        - logger.log: "Connected to battery, waiting for login challenge"
+    on_disconnect:
+      then:
+        - lambda: |-
+            id(lg_auth_pending) = false;
+            id(lg_auth_sent) = false;
+        - binary_sensor.template.publish:
+            id: lg_connected
+            state: OFF
+
+interval:
+  # Answer the login challenge as soon as it arrives.
+  - interval: 500ms
+    then:
+      - if:
+          condition:
+            lambda: "return id(lg_auth_pending);"
+          then:
+            - lambda: "id(lg_auth_pending) = false;"
+            - ble_client.ble_write:
+                id: livguard
+                service_uuid: ${service_uuid}
+                characteristic_uuid: ${write_uuid}
+                value: !lambda "return id(lg_auth_msg);"
+            - lambda: "id(lg_auth_sent) = true;"
+            - logger.log: "Login code sent"
+  # Ask for live data every 8 seconds, like the app does.
+  - interval: 8s
+    then:
+      - if:
+          condition:
+            lambda: "return id(lg_auth_sent);"  # cleared on disconnect
+          then:
+            - ble_client.ble_write:
+                id: livguard
+                service_uuid: ${service_uuid}
+                characteristic_uuid: ${write_uuid}
+                value: !lambda "return lgbms::poll(0x00);"
+            - delay: 1s
+            - ble_client.ble_write:
+                id: livguard
+                service_uuid: ${service_uuid}
+                characteristic_uuid: ${write_uuid}
+                value: !lambda "return lgbms::poll(0x0B);"
+
+binary_sensor:
+  - platform: template
+    id: lg_connected
+    name: "Connected"
+    device_class: connectivity
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    id: lg_state
+    name: "State"
+    icon: mdi:battery-sync
+
+sensor:
+  # Receives everything the battery sends and fans it out to the sensors below.
+  - platform: ble_client
+    type: characteristic
+    ble_client_id: livguard
+    id: lg_rx
+    internal: true
+    service_uuid: ${service_uuid}
+    characteristic_uuid: ${notify_uuid}
+    notify: true
+    update_interval: never
+    lambda: |-
+      static lgbms::Assembler rx;
+      if (lgbms::is_challenge(x)) {
+        id(lg_auth_msg) = lgbms::auth_reply(x);
+        id(lg_auth_pending) = true;
+        rx.reset();
+        return NAN;
+      }
+      std::vector<uint8_t> f;
+      if (!rx.feed(x, f)) return NAN;
+      id(lg_connected).publish_state(true);
+
+      lgbms::Status s;
+      uint16_t charge_min, backup_min;
+      if (lgbms::parse_status(f, s)) {
+        id(lg_voltage).publish_state(s.voltage);
+        id(lg_current).publish_state(s.current);
+        float p = s.voltage * s.current;
+        id(lg_power).publish_state(p);
+        id(lg_charge_power).publish_state(p > 0 ? p : 0);
+        id(lg_discharge_power).publish_state(p < 0 ? -p : 0);
+        id(lg_soc).publish_state(s.soc_display);
+        id(lg_soc_raw).publish_state(s.soc_raw);
+        id(lg_remaining).publish_state(s.remaining_ah);
+        id(lg_soh).publish_state(s.soh);
+        id(lg_cycles).publish_state(s.cycles);
+        id(lg_temp_max).publish_state(s.temp_max);
+        id(lg_temp_min).publish_state(s.temp_min);
+        id(lg_fet_temp).publish_state(s.fet_temp);
+        id(lg_cell_max).publish_state(s.cell_max);
+        id(lg_cell_min).publish_state(s.cell_min);
+        id(lg_cell_avg).publish_state(s.cell_avg);
+        id(lg_cell_delta).publish_state(s.cell_delta_mv);
+        id(lg_life_chg).publish_state(s.lifetime_charged_ah);
+        id(lg_life_dis).publish_state(s.lifetime_discharged_ah);
+        sensor::Sensor *cells[8] = {id(lg_cell1), id(lg_cell2), id(lg_cell3), id(lg_cell4),
+                                    id(lg_cell5), id(lg_cell6), id(lg_cell7), id(lg_cell8)};
+        for (int i = 0; i < 8; i++) cells[i]->publish_state(s.cell[i]);
+        id(lg_state).publish_state(lgbms::state_name(s.state));
+      } else if (lgbms::parse_times(f, charge_min, backup_min)) {
+        id(lg_charge_time).publish_state(charge_min);
+        id(lg_backup_time).publish_state(backup_min);
+      }
+      return NAN;
+
+  - { platform: template, id: lg_voltage, name: "Voltage", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 2, update_interval: never }
+  - { platform: template, id: lg_current, name: "Current", unit_of_measurement: A, device_class: current, state_class: measurement, accuracy_decimals: 2, update_interval: never }
+  - { platform: template, id: lg_power, name: "Power", unit_of_measurement: W, device_class: power, state_class: measurement, accuracy_decimals: 0, update_interval: never }
+  - { platform: template, id: lg_charge_power, name: "Charging power", unit_of_measurement: W, device_class: power, state_class: measurement, accuracy_decimals: 0, update_interval: never, internal: true }
+  - { platform: template, id: lg_discharge_power, name: "Discharging power", unit_of_measurement: W, device_class: power, state_class: measurement, accuracy_decimals: 0, update_interval: never, internal: true }
+  - { platform: template, id: lg_soc, name: "Charge", unit_of_measurement: "%", device_class: battery, state_class: measurement, accuracy_decimals: 0, update_interval: never }
+  - { platform: template, id: lg_soc_raw, name: "Charge (BMS raw)", unit_of_measurement: "%", state_class: measurement, accuracy_decimals: 0, update_interval: never, entity_category: diagnostic }
+  - { platform: template, id: lg_remaining, name: "Remaining capacity", unit_of_measurement: Ah, state_class: measurement, accuracy_decimals: 1, update_interval: never, icon: mdi:battery-50 }
+  - { platform: template, id: lg_soh, name: "Health", unit_of_measurement: "%", state_class: measurement, accuracy_decimals: 0, update_interval: never, icon: mdi:heart-pulse }
+  - { platform: template, id: lg_cycles, name: "Cycles", state_class: total_increasing, accuracy_decimals: 0, update_interval: never, icon: mdi:battery-sync }
+  - { platform: template, id: lg_temp_max, name: "Temperature max", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 0, update_interval: never }
+  - { platform: template, id: lg_temp_min, name: "Temperature min", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 0, update_interval: never }
+  - { platform: template, id: lg_fet_temp, name: "BMS temperature", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 0, update_interval: never, entity_category: diagnostic }
+  - { platform: template, id: lg_cell_max, name: "Cell voltage max", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell_min, name: "Cell voltage min", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell_avg, name: "Cell voltage average", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell_delta, name: "Cell voltage spread", unit_of_measurement: mV, state_class: measurement, accuracy_decimals: 0, update_interval: never, icon: mdi:arrow-expand-vertical }
+  - { platform: template, id: lg_cell1, name: "Cell 1", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell2, name: "Cell 2", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell3, name: "Cell 3", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell4, name: "Cell 4", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell5, name: "Cell 5", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell6, name: "Cell 6", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell7, name: "Cell 7", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_cell8, name: "Cell 8", unit_of_measurement: V, device_class: voltage, state_class: measurement, accuracy_decimals: 3, update_interval: never }
+  - { platform: template, id: lg_charge_time, name: "Time to full", unit_of_measurement: min, device_class: duration, state_class: measurement, accuracy_decimals: 0, update_interval: never }
+  - { platform: template, id: lg_backup_time, name: "Backup time left", unit_of_measurement: min, device_class: duration, state_class: measurement, accuracy_decimals: 0, update_interval: never }
+  - { platform: template, id: lg_life_chg, name: "Lifetime charged", unit_of_measurement: Ah, state_class: total_increasing, accuracy_decimals: 1, update_interval: never, entity_category: diagnostic }
+  - { platform: template, id: lg_life_dis, name: "Lifetime discharged", unit_of_measurement: Ah, state_class: total_increasing, accuracy_decimals: 1, update_interval: never, entity_category: diagnostic }
+
+  # kWh totals for Home Assistant's Energy dashboard (battery in / out).
+  - platform: integration
+    name: "Energy charged"
+    sensor: lg_charge_power
+    time_unit: h
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 3
+    restore: true
+    filters:
+      - multiply: 0.001
+  - platform: integration
+    name: "Energy discharged"
+    sensor: lg_discharge_power
+    time_unit: h
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 3
+    restore: true
+    filters:
+      - multiply: 0.001

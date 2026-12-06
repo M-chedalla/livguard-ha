@@ -1,0 +1,17 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Pick your battery. If it isn't listed, close the LivMonitor 360 app (the battery accepts one connection) and try again, or type its Bluetooth address.",
+        "data": { "address": "Battery" }
+      },
+      "bluetooth_confirm": {
+        "description": "Add the LivGuard battery {name}? Close the LivMonitor 360 app first: the battery accepts one Bluetooth connection at a time."
+      }
+    },
+    "abort": {
+      "already_configured": "This battery is already set up."
+    }
+  }
+}

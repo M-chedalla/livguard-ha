@@ -1,0 +1,124 @@
+"""Keeps a Bluetooth connection to the battery and polls it."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Any
+
+from bleak.exc import BleakError
+from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
+
+from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .const import DOMAIN, UPDATE_INTERVAL
+from .session import LivGuardError, LivGuardSession
+
+_LOGGER = logging.getLogger(__name__)
+
+# A failed read is retried once straight away, on a fresh connection.
+RETRY_DELAY = 1.0
+# If that fails too, the last good reading is kept for up to this long before the
+# sensors go unavailable, so short Bluetooth blips don't show up on the dashboard.
+STALE_GRACE = 60.0
+# Serials, protection-trip counters and lifetime totals change rarely.
+WARRANTY_INTERVAL = 60.0
+
+
+class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, address: str) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} {address}",
+            update_interval=UPDATE_INTERVAL,
+        )
+        self.address = address
+        self._client: BleakClientWithServiceCache | None = None
+        self._session: LivGuardSession | None = None
+        self._lock = asyncio.Lock()
+        self._last_ok: float | None = None
+        self._warranty: dict[str, Any] = {}
+        self._warranty_at: float | None = None
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        async with self._lock:
+            error: Exception | None = None
+            for attempt in (1, 2):
+                try:
+                    if self._session is None:
+                        await self._connect()
+                    assert self._session is not None
+                    data = await self._session.read()
+                    await self._maybe_read_warranty()
+                except (BleakError, TimeoutError, LivGuardError, UpdateFailed) as err:
+                    error = err
+                    await self.async_disconnect()
+                    if attempt == 1:
+                        _LOGGER.debug("Read failed (%s), retrying on a new connection", err)
+                        await asyncio.sleep(RETRY_DELAY)
+                    continue
+                self._last_ok = time.monotonic()
+                return {**self._warranty, **data}
+
+            if (
+                self.data is not None
+                and self._last_ok is not None
+                and time.monotonic() - self._last_ok < STALE_GRACE
+            ):
+                _LOGGER.debug("Read failed again (%s), keeping the last reading", error)
+                return self.data
+            raise UpdateFailed(f"Could not read the battery: {error}") from error
+
+    async def _maybe_read_warranty(self) -> None:
+        now = time.monotonic()
+        if self._warranty_at is not None and now - self._warranty_at < WARRANTY_INTERVAL:
+            return
+        assert self._session is not None
+        try:
+            self._warranty = await self._session.read_warranty()
+        except LivGuardError as err:
+            # Not worth losing the live reading over; try again next time.
+            _LOGGER.debug("Could not read counters: %s", err)
+            return
+        self._warranty_at = now
+
+    async def _connect(self) -> None:
+        ble_device = bluetooth.async_ble_device_from_address(
+            self.hass, self.address, connectable=True
+        )
+        if ble_device is None:
+            raise UpdateFailed(
+                f"Battery {self.address} is not in Bluetooth range (or the LivMonitor app is connected to it)"
+            )
+        client = await establish_connection(
+            BleakClientWithServiceCache,
+            ble_device,
+            ble_device.name or self.address,
+            disconnected_callback=self._on_disconnect,
+        )
+        session = LivGuardSession(client)
+        try:
+            await session.start()
+        except BaseException:
+            await client.disconnect()
+            raise
+        self._client, self._session = client, session
+
+    def _on_disconnect(self, _client: Any) -> None:
+        _LOGGER.debug("Battery %s disconnected", self.address)
+        self._client = None
+        self._session = None
+
+    async def async_disconnect(self) -> None:
+        client, self._client, self._session = self._client, None, None
+        if client is not None:
+            try:
+                await client.disconnect()
+            except BleakError:
+                pass

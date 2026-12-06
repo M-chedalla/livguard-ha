@@ -1,0 +1,27 @@
+{
+  "domain": "livguard",
+  "name": "LivGuard Lithium Battery",
+  "bluetooth": [
+    {
+      "service_uuid": "18424398-7cbc-11e9-8f9e-2a86e4085a59",
+      "connectable": true
+    },
+    {
+      "local_name": "MU3*",
+      "connectable": true
+    }
+  ],
+  "codeowners": [
+    "@M-chedalla"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/M-chedalla/livguard-ha",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/M-chedalla/livguard-ha/issues",
+  "requirements": [],
+  "version": "0.4.1"
+}
