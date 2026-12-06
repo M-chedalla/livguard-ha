@@ -65,7 +65,9 @@ TELEGRAM_API = "https://api.telegram.org/bot{token}/{method}"
 THRESHOLD_A = 0.5  # current below -0.5 A = discharging = no mains
 CUT_AFTER = 20  # discharging this long = power cut
 RESTORE_AFTER = 30  # not discharging this long = power back
-MAX_GAP = 120  # don't count energy across longer gaps in the readings
+MAX_GAP = 120  # longer gaps between readings (restart, Bluetooth drop-out)...
+GAP_FILL_MAX = 30 * 60  # ...up to 30 min are filled in at the last known load
+OUTAGE_SAVE_EVERY = 60  # during a power cut, save the running total once a minute
 WARNING_HOLD = 60  # a warning must last this long
 WARNING_GAP = 30 * 60  # at most one warning message per 30 min
 BALANCE_START = 30  # balancing on this long = a run started
@@ -368,7 +370,16 @@ class LivGuardAlerts:
         gap = now - outage["last"]
         if gap < MAX_GAP:
             outage["wh"] += (outage["last_w"] + load_w) / 2 * gap / 3600
+        elif gap <= GAP_FILL_MAX:
+            # No readings for a while (Home Assistant restarting, Bluetooth gone):
+            # assume the load stayed where it was.
+            outage["wh"] += outage["last_w"] * gap / 3600
         outage["last"], outage["last_w"] = now, load_w
+        if now - outage.get("saved", 0) >= OUTAGE_SAVE_EVERY:
+            # Home Assistant doesn't unload integrations when it stops, so keep the
+            # saved copy fresh enough that a restart loses at most a minute.
+            outage["saved"] = now
+            self._save()
 
         if discharging:
             self._load_change(d, now, load_w)
