@@ -4,7 +4,9 @@
     "step": {
       "user": {
         "description": "Pick your battery. If it isn't listed, close the LivMonitor 360 app (the battery accepts one connection) and try again, or type its Bluetooth address.",
-        "data": { "address": "Battery" }
+        "data": {
+          "address": "Battery"
+        }
       },
       "bluetooth_confirm": {
         "description": "Add the LivGuard battery {name}? Close the LivMonitor 360 app first: the battery accepts one Bluetooth connection at a time."
@@ -12,6 +14,61 @@
     },
     "abort": {
       "already_configured": "This battery is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Telegram alerts",
+        "description": "Send alerts about this battery to Telegram: power cuts, power restored, battery levels, protections and more. You'll pick which ones next.",
+        "data": {
+          "telegram_enabled": "Send Telegram alerts"
+        }
+      },
+      "telegram": {
+        "title": "Telegram alerts",
+        "description": "1. In Telegram, message @BotFather, send /newbot and copy the token it gives you.\n2. Send your new bot any message (for example \"hi\").\n3. Paste the token below. Leave Chat ID empty to use the chat that last messaged the bot, or type it (find it at https://api.telegram.org/bot<token>/getUpdates, after \"chat\":{\"id\":).",
+        "data": {
+          "bot_token": "Bot token",
+          "chat_id": "Chat ID",
+          "send_test": "Send a test message now"
+        },
+        "data_description": {
+          "chat_id": "Your own chat, or a group the bot is in (group IDs start with -).",
+          "send_test": "Checks that the bot can reach this chat."
+        },
+        "sections": {
+          "alerts": {
+            "name": "Which alerts",
+            "data": {
+              "alert_power_cut": "Power cut",
+              "alert_power_restored": "Power restored (how long, energy used, average load)",
+              "alert_battery_levels": "Battery level during a power cut",
+              "battery_levels": "Levels to alert at (%)",
+              "alert_protections": "Battery protections and faults",
+              "alert_warnings": "Battery warnings",
+              "alert_cell_balancing": "Cell balancing started and finished",
+              "alert_daily_summary": "Daily protection-trip summary",
+              "summary_time": "Daily summary time"
+            },
+            "data_description": {
+              "alert_power_cut": "When the battery has been supplying power for 20 seconds (mains is off).",
+              "alert_power_restored": "When mains has been back for 30 seconds.",
+              "battery_levels": "Comma-separated, e.g. 40, 30, 25, 20, 15, 10, 5. One alert per level per power cut.",
+              "alert_protections": "As soon as the battery switches a protection on (for example over-current or too hot), and when it clears.",
+              "alert_warnings": "When a warning lasts a minute. At most one every 30 minutes.",
+              "alert_daily_summary": "Lists protection trips logged by the battery since the last summary. Nothing is sent if there were none."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "Telegram didn't accept this bot token.",
+      "invalid_chat": "The bot can't send to this chat. Send the bot a message first, or check the chat ID.",
+      "no_chat": "Couldn't find a chat. Send your bot a message in Telegram, then try again, or type the chat ID.",
+      "cannot_connect": "Couldn't reach Telegram. Check the internet connection and try again.",
+      "invalid_levels": "Levels must be whole numbers from 1 to 99, separated by commas."
     }
   }
 }

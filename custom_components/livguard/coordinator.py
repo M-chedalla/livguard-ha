@@ -45,6 +45,7 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_ok: float | None = None
         self._warranty: dict[str, Any] = {}
         self._warranty_at: float | None = None
+        self.alerts: Any = None  # LivGuardAlerts, set up in __init__.py
 
     async def _async_update_data(self) -> dict[str, Any]:
         async with self._lock:

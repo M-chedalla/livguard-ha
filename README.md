@@ -102,38 +102,46 @@ going out".
 shows it as a contact sensor (open during a power cut) with the battery level,
 charging state and low-battery warning attached.
 
-### Telegram alerts (ready-made package)
+## Telegram alerts (optional, built in)
 
-[`examples/livguard_alerts.yaml`](examples/livguard_alerts.yaml) is a Home
-Assistant package that sends Telegram messages for:
+The integration can send alerts to Telegram itself: no YAML, no automations.
+Turn them on in **Settings → Devices & services → LivGuard Lithium Battery →
+Configure**:
 
-- power cut (charge, load, backup time left) and power restored (outage
-  length, Wh used, average W)
-- battery level steps while on backup (40, 30, 25, 20, 15, 10, 5%)
-- BMS protections, warnings and faults as they happen
-- cell balancing runs, and a daily protection-trip summary at 21:00
+1. **Send Telegram alerts:** on or off.
+2. If on, enter:
+   - **Bot token:** in Telegram, message [@BotFather](https://t.me/BotFather),
+     send `/newbot`, and copy the token it gives you.
+   - **Chat ID:** send your new bot any message first, then leave this empty
+     and the integration finds your chat. (Or type it: a group's ID starts
+     with `-`.)
+3. Pick which alerts you want. Each one can be switched on or off:
 
-It needs two things from you, your **bot token** and **chat ID**:
+| Alert | When |
+|---|---|
+| Power cut | The battery has been supplying power for 20 s (mains is off): charge, load, backup time left |
+| Power restored | Mains has been back for 30 s: how long the cut lasted, Wh used, average W |
+| Battery level | During a power cut, once per level you choose (default 40, 30, 25, 20, 15, 10, 5%) |
+| Protections and faults | As soon as the battery switches a protection on (over-current, too hot, …) or reports a fault, and when it clears |
+| Warnings | A battery warning that lasts a minute; at most one every 30 minutes |
+| Cell balancing | When a balancing run starts and finishes, with all cell voltages |
+| Daily summary | At a time you choose (default 21:00): protection trips the battery logged since the last summary, if any |
 
-1. Create a bot: message [@BotFather](https://t.me/BotFather) on Telegram,
-   send `/newbot`, and copy the token it gives you.
-2. Send your new bot any message, then open
-   `https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates` in a browser and
-   copy the number after `"chat":{"id":`. That's your chat ID.
-3. Add this line to `config/secrets.yaml`, replacing the two placeholders
-   (see [`examples/secrets.yaml.example`](examples/secrets.yaml.example)):
-   ```yaml
-   livguard_telegram_url: "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/sendMessage?chat_id=<YOUR_CHAT_ID>"
-   ```
-4. Copy `livguard_alerts.yaml` to `config/packages/`, and make sure
-   `configuration.yaml` loads packages:
-   ```yaml
-   homeassistant:
-     packages: !include_dir_named packages
-   ```
-5. Restart Home Assistant.
+Leave **Send a test message now** ticked to check it works. Change any of this
+later the same way; changes apply straight away.
 
-### Example: a simple power-cut notification
+Example messages:
+
+> ⚡ Power cut. Running on the inverter battery: 61% (61.24%) left, using 205 W. About 13 h 34 min of backup.
+
+> ✅ Power restored. Outage lasted 1 h 25 min. Used 290 Wh, average 205 W. Battery at 55% (55.10%).
+
+The bot only sends messages, so it's fine to use a bot that something else
+already reads.
+
+### Other notifications (your own automation)
+
+For phone or other notifiers, use the **Power cut** sensor in an automation, for example:
 
 ```yaml
 - alias: "Inverter: power cut"

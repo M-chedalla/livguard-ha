@@ -10,10 +10,37 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+    TimeSelector,
+)
 
+from .alerts import (
+    ALERT_KEYS,
+    ALERT_SUMMARY,
+    CONF_CHAT,
+    CONF_ENABLED,
+    CONF_LEVELS,
+    CONF_SUMMARY_TIME,
+    CONF_TOKEN,
+    DEFAULT_LEVELS,
+    DEFAULT_SUMMARY_TIME,
+    TelegramError,
+    parse_levels,
+    telegram_call,
+)
 from .const import DOMAIN, NAME_PREFIX
 from .protocol import SERVICE_UUID
 
@@ -24,6 +51,11 @@ def _looks_like_battery(info: BluetoothServiceInfoBleak) -> bool:
 
 class LivGuardConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return LivGuardOptionsFlow()
 
     def __init__(self) -> None:
         self._discovery: BluetoothServiceInfoBleak | None = None
@@ -71,3 +103,101 @@ class LivGuardConfigFlow(ConfigFlow, domain=DOMAIN):
             # Nothing recognised nearby: let the user type the Bluetooth address.
             schema = vol.Schema({vol.Required(CONF_ADDRESS): str})
         return self.async_show_form(step_id="user", data_schema=schema)
+
+
+class LivGuardOptionsFlow(OptionsFlow):
+    """Configure: Telegram alerts on or off, then which alerts to send."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        options = self.config_entry.options
+        if user_input is not None:
+            if not user_input[CONF_ENABLED]:
+                return self.async_create_entry(data={**options, CONF_ENABLED: False})
+            return await self.async_step_telegram()
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_ENABLED, default=options.get(CONF_ENABLED, False)): bool}
+            ),
+        )
+
+    async def async_step_telegram(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        options = dict(self.config_entry.options)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            alerts = user_input.get("alerts", {})
+            token = user_input[CONF_TOKEN].strip()
+            chat = str(user_input.get(CONF_CHAT) or "").strip()
+            levels = alerts.get(CONF_LEVELS, DEFAULT_LEVELS)
+            try:
+                levels = ", ".join(str(lvl) for lvl in parse_levels(levels))
+            except ValueError:
+                errors["base"] = "invalid_levels"
+            if not errors:
+                try:
+                    await telegram_call(self.hass, token, "getMe")
+                    if not chat:
+                        chat = await self._latest_chat(token)
+                        if not chat:
+                            errors["base"] = "no_chat"
+                    if chat and user_input.get("send_test"):
+                        await telegram_call(
+                            self.hass,
+                            token,
+                            "sendMessage",
+                            {"chat_id": chat, "text": "✅ LivGuard battery alerts are set up for this chat."},
+                        )
+                except TelegramError as err:
+                    errors["base"] = err.reason
+            if not errors:
+                return self.async_create_entry(
+                    data={
+                        **options,
+                        CONF_ENABLED: True,
+                        CONF_TOKEN: token,
+                        CONF_CHAT: chat,
+                        **{k: bool(alerts.get(k, True)) for k in ALERT_KEYS},
+                        CONF_LEVELS: levels,
+                        CONF_SUMMARY_TIME: alerts.get(CONF_SUMMARY_TIME) or DEFAULT_SUMMARY_TIME,
+                    }
+                )
+            # Show the form again with what was typed.
+            options = {
+                **options,
+                CONF_TOKEN: token,
+                CONF_CHAT: chat,
+                **{k: alerts.get(k, True) for k in ALERT_KEYS},
+                CONF_LEVELS: alerts.get(CONF_LEVELS, DEFAULT_LEVELS),
+                CONF_SUMMARY_TIME: alerts.get(CONF_SUMMARY_TIME) or DEFAULT_SUMMARY_TIME,
+            }
+
+        alert_fields: dict[Any, Any] = {}
+        for key in ALERT_KEYS:
+            alert_fields[vol.Required(key, default=options.get(key, True))] = bool
+            if key == "alert_battery_levels":
+                alert_fields[vol.Required(CONF_LEVELS, default=options.get(CONF_LEVELS, DEFAULT_LEVELS))] = str
+        alert_fields[
+            vol.Required(CONF_SUMMARY_TIME, default=options.get(CONF_SUMMARY_TIME, DEFAULT_SUMMARY_TIME))
+        ] = TimeSelector()
+        assert ALERT_SUMMARY in ALERT_KEYS
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TOKEN, default=options.get(CONF_TOKEN, "")): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_CHAT, description={"suggested_value": options.get(CONF_CHAT, "")}): str,
+                vol.Required("alerts"): section(vol.Schema(alert_fields), {"collapsed": False}),
+                vol.Required("send_test", default=True): bool,
+            }
+        )
+        return self.async_show_form(step_id="telegram", data_schema=schema, errors=errors)
+
+    async def _latest_chat(self, token: str) -> str | None:
+        """The chat that most recently messaged the bot, if Telegram still has it."""
+        updates = await telegram_call(self.hass, token, "getUpdates") or []
+        for update in reversed(updates):
+            for key in ("message", "edited_message", "channel_post", "my_chat_member"):
+                chat = (update.get(key) or {}).get("chat")
+                if chat and "id" in chat:
+                    return str(chat["id"])
+        return None
