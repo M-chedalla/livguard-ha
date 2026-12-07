@@ -30,6 +30,11 @@ RETRY_DELAY = 1.0
 STALE_GRACE = 60.0
 # Serials, protection-trip counters and lifetime totals change rarely.
 WARRANTY_INTERVAL = 60.0
+# Hard limits, so a stuck Bluetooth stack can never hang an update (or Home
+# Assistant's start-up): connecting and logging in, one set of reads, disconnecting.
+CONNECT_TIMEOUT = 40.0
+READ_TIMEOUT = 20.0
+DISCONNECT_TIMEOUT = 10.0
 
 
 class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -57,10 +62,16 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for attempt in (1, 2):
                 try:
                     if self._session is None:
-                        await self._connect()
-                    assert self._session is not None
-                    data = await self._session.read()
-                    await self._maybe_read_warranty()
+                        async with asyncio.timeout(CONNECT_TIMEOUT):
+                            await self._connect()
+                    # The battery can drop the connection at any moment, which clears
+                    # self._session, so work with our own reference to it.
+                    session = self._session
+                    if session is None:
+                        raise LivGuardError("battery disconnected")
+                    async with asyncio.timeout(READ_TIMEOUT):
+                        data = await session.read()
+                        await self._maybe_read_warranty(session)
                 except (BleakError, TimeoutError, LivGuardError, UpdateFailed) as err:
                     error = err
                     await self.async_disconnect()
@@ -113,13 +124,12 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data["load_avg"] = round(load_w)
         data["backup_time"] = backup_minutes(data, load_w, options)
 
-    async def _maybe_read_warranty(self) -> None:
+    async def _maybe_read_warranty(self, session: LivGuardSession) -> None:
         now = time.monotonic()
         if self._warranty_at is not None and now - self._warranty_at < WARRANTY_INTERVAL:
             return
-        assert self._session is not None
         try:
-            self._warranty = await self._session.read_warranty()
+            self._warranty = await session.read_warranty()
         except LivGuardError as err:
             # Not worth losing the live reading over; try again next time.
             _LOGGER.debug("Could not read counters: %s", err)
@@ -144,7 +154,11 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             await session.start()
         except BaseException:
-            await client.disconnect()
+            try:
+                async with asyncio.timeout(DISCONNECT_TIMEOUT):
+                    await client.disconnect()
+            except (BleakError, TimeoutError):
+                pass
             raise
         self._client, self._session = client, session
 
@@ -157,6 +171,7 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         client, self._client, self._session = self._client, None, None
         if client is not None:
             try:
-                await client.disconnect()
-            except BleakError:
+                async with asyncio.timeout(DISCONNECT_TIMEOUT):
+                    await client.disconnect()
+            except (BleakError, TimeoutError):
                 pass

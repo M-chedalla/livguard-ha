@@ -237,6 +237,8 @@ For phone or other notifiers, use the **Power cut** sensor in an automation, for
   ESPHome's *Bluetooth proxy* near the battery extends the range.
 - Short Bluetooth drop-outs are retried straight away, and the last reading is
   kept for up to a minute, so brief blips don't make the sensors unavailable.
+  If the battery stays out of reach, the integration keeps trying on its own
+  and picks it up again as soon as it's back in range. No restart needed.
 - **Debug logs:** add to `configuration.yaml` and restart:
   ```yaml
   logger:
