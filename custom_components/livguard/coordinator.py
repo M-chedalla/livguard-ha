@@ -62,6 +62,8 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for attempt in (1, 2):
                 try:
                     if self._session is None:
+                        # Close what is left of a dropped link first (see _on_disconnect).
+                        await self.async_disconnect()
                         async with asyncio.timeout(CONNECT_TIMEOUT):
                             await self._connect()
                     # The battery can drop the connection at any moment, which clears
@@ -164,7 +166,10 @@ class LivGuardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _on_disconnect(self, _client: Any) -> None:
         _LOGGER.debug("Battery %s disconnected", self.address)
-        self._client = None
+        # Keep self._client: when the battery drops the link, bleak still holds its
+        # own D-Bus connection until disconnect() is called on it. Forgetting the
+        # client here leaked one per drop, until the system's limit of 256 was hit
+        # and no Bluetooth device could connect at all.
         self._session = None
 
     async def async_disconnect(self) -> None:
