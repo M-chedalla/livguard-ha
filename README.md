@@ -189,12 +189,16 @@ Configure → Telegram alerts**:
 |---|---|
 | Power cut | The battery has been supplying power for 20 s (mains is off): charge, load, backup time left |
 | Power restored | Mains has been back for 30 s: how long the cut lasted, Wh used, average W |
-| Load changes | During a power cut, when the load moves by your step (default 50 W) from the last one reported, with the new backup time. Uses a 30 s average, at most one a minute |
+| Load changes | During a power cut, when the load moves by your step (default 50 W) from the last one reported, with the new backup time. Waits until the Average load has been steady for 30 s, so one appliance switching on or off gives one message with the whole change. A short spike that is over before then gives none |
 | Battery level | During a power cut, once per level you choose (default 40, 30, 25, 20, 15, 10, 5%) |
 | Protections and faults | As soon as the battery switches a protection on (over-current, too hot, …) or reports a fault, and when it clears |
 | Warnings | A battery warning that lasts a minute; at most one every 30 minutes |
 | Cell balancing | When a balancing run starts and finishes, with all cell voltages |
 | Daily summary | At a time you choose (default 21:00): protection trips the battery logged since the last summary, if any |
+
+If Telegram can't be reached when an alert is due (the internet often blips in a
+power cut), the alert is tried again after 30 s, 1, 2 and 5 minutes. A message
+that goes out late says when it was due.
 
 Leave **Send a test message now** ticked to check it works. Change any of this
 later the same way; changes apply straight away.

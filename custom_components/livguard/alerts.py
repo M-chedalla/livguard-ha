@@ -72,6 +72,16 @@ WARNING_GAP = 30 * 60  # at most one warning message per 30 min
 BALANCE_START = 30  # balancing on this long = a run started
 BALANCE_END = 120  # off this long = the run finished
 LOAD_MIN_GAP = 60  # at most one load-change message a minute
+# A load change is announced once the Average load has held still (within
+# LOAD_SETTLE_BAND watts) for LOAD_SETTLE seconds, so one appliance switching on or
+# off gives one message with the full change, not one per step of the 1-minute
+# average catching up. A load that never settles is announced after LOAD_SETTLE_MAX.
+LOAD_SETTLE = 30
+LOAD_SETTLE_BAND = 15
+LOAD_SETTLE_MAX = 120
+# If Telegram can't be reached (internet blips are common in a power cut), try
+# again after these waits before giving up. A late message says when it was due.
+SEND_RETRY_DELAYS = (30, 60, 120, 300)
 
 PROTECTION_HINTS = {
     "Cell under-voltage": "A cell is too low: the battery is flat.",
@@ -197,6 +207,9 @@ class LivGuardAlerts:
         self._warn_pending: tuple[frozenset[str], float] | None = None
         self._bal_on_since: float | None = None
         self._bal_off_since: float | None = None
+        self._load_anchor: int | None = None
+        self._load_still_since: float = 0.0
+        self._load_pending_since: float | None = None
         self.set_options(options)
 
     # ---- set-up -------------------------------------------------------
@@ -277,19 +290,35 @@ class LivGuardAlerts:
     def _send(self, key: str, text: str) -> None:
         if not self._on(key):
             return
-        self.hass.async_create_background_task(self._async_send(text), f"{DOMAIN} telegram alert")
+        self.hass.async_create_background_task(
+            self._async_send(text, self._clock()), f"{DOMAIN} telegram alert"
+        )
 
-    async def _async_send(self, text: str) -> None:
+    async def _async_send(self, text: str, due: float) -> None:
+        # One message at a time, in order: a later alert waits while an earlier one
+        # is being retried.
         async with self._send_lock:
-            try:
-                await telegram_call(
-                    self.hass,
-                    self._options[CONF_TOKEN],
-                    "sendMessage",
-                    {"chat_id": self._options[CONF_CHAT], "text": text},
-                )
-            except TelegramError as err:
-                _LOGGER.warning("Couldn't send the Telegram alert (%s): %s", err.reason, err)
+            for attempt in range(len(SEND_RETRY_DELAYS) + 1):
+                body = text
+                if self._clock() - due >= 60:
+                    when = dt_util.as_local(dt_util.utc_from_timestamp(due)).strftime("%H:%M")
+                    body = f"{text}\n(From {when}, sent late: no internet then.)"
+                try:
+                    await telegram_call(
+                        self.hass,
+                        self._options[CONF_TOKEN],
+                        "sendMessage",
+                        {"chat_id": self._options[CONF_CHAT], "text": body},
+                    )
+                    return
+                except TelegramError as err:
+                    # A wrong token or chat won't fix itself: only retry connection trouble.
+                    if err.reason != "cannot_connect" or attempt == len(SEND_RETRY_DELAYS):
+                        _LOGGER.warning("Couldn't send the Telegram alert (%s): %s", err.reason, err)
+                        return
+                    delay = SEND_RETRY_DELAYS[attempt]
+                    _LOGGER.info("Couldn't reach Telegram (%s), trying again in %s s", err, delay)
+                    await asyncio.sleep(delay)
 
     # ---- readings -----------------------------------------------------
 
@@ -357,6 +386,7 @@ class LivGuardAlerts:
                     "load_ref": self._watts(d),
                     "load_sent": now,
                 }
+                self._load_anchor, self._load_pending_since = None, None
                 self._save()
                 text = f"⚡ Power cut. Running on the inverter battery: {self._charge(d)} left, using {self._watts(d)} W."
                 if (m := self._backup(d)) > 0:
@@ -402,7 +432,11 @@ class LivGuardAlerts:
             )
 
     def _load_change(self, d: dict[str, Any], now: float) -> None:
-        """During a power cut: tell when the Average load has moved by the step (default 50 W)."""
+        """During a power cut: tell when the Average load has moved by the step (default 50 W).
+
+        Waits until the average has settled (see LOAD_SETTLE), so the message gives
+        the whole change from the last announced load.
+        """
         avg = self._watts(d)
         outage = self._outage
         ref = outage.get("load_ref")
@@ -410,8 +444,18 @@ class LivGuardAlerts:
             outage["load_ref"] = avg
             return
         step = float(self._options.get(CONF_LOAD_STEP, DEFAULT_LOAD_STEP))
-        if abs(avg - ref) < step or now - outage.get("load_sent", 0) < LOAD_MIN_GAP:
+        # Has the average stopped moving?
+        if self._load_anchor is None or abs(avg - self._load_anchor) > LOAD_SETTLE_BAND:
+            self._load_anchor, self._load_still_since = avg, now
+        if abs(avg - ref) < step:
+            self._load_pending_since = None  # no change, or a short spike that is over
             return
+        self._load_pending_since = self._load_pending_since or now
+        settled = now - self._load_still_since >= LOAD_SETTLE
+        waited_long = now - self._load_pending_since >= LOAD_SETTLE_MAX
+        if not (settled or waited_long) or now - outage.get("load_sent", 0) < LOAD_MIN_GAP:
+            return
+        self._load_pending_since = None
         outage["load_ref"], outage["load_sent"] = avg, now
         self._save()
         diff = round(avg - ref)

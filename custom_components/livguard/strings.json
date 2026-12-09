@@ -53,7 +53,7 @@
               "alert_protections": "As soon as the battery switches a protection on (for example over-current or too hot), and when it clears.",
               "alert_warnings": "When a warning lasts a minute. At most one every 30 minutes.",
               "alert_daily_summary": "Lists protection trips logged by the battery since the last summary. Nothing is sent if there were none.",
-              "alert_load_changes": "Compares the average load over 30 seconds with the last one reported. At most one message a minute.",
+              "alert_load_changes": "Compares the Average load with the last one reported, once it has been steady for 30 seconds: one message per change, none for short spikes.",
               "load_change_step": "For example 50: an alert at +50 W or -50 W from the last reported load."
             }
           }
