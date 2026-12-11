@@ -20,7 +20,9 @@ import aiohttp
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_track_time_change
+from datetime import timedelta
+
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -45,6 +47,7 @@ ALERT_PROTECTIONS = "alert_protections"
 ALERT_WARNINGS = "alert_warnings"
 ALERT_BALANCING = "alert_cell_balancing"
 ALERT_SUMMARY = "alert_daily_summary"
+ALERT_NO_DATA = "alert_no_data"
 ALERT_KEYS = (
     ALERT_POWER_CUT,
     ALERT_RESTORED,
@@ -53,6 +56,7 @@ ALERT_KEYS = (
     ALERT_PROTECTIONS,
     ALERT_WARNINGS,
     ALERT_BALANCING,
+    ALERT_NO_DATA,
     ALERT_SUMMARY,
 )
 DEFAULT_LEVELS = "40, 30, 25, 20, 15, 10, 5"
@@ -82,6 +86,11 @@ LOAD_SETTLE_MAX = 120
 # If Telegram can't be reached (internet blips are common in a power cut), try
 # again after these waits before giving up. A late message says when it was due.
 SEND_RETRY_DELAYS = (30, 60, 120, 300)
+# No fresh reading from the battery for this long = tell the user (Bluetooth, the
+# proxy or the battery itself is unreachable). Checked every NO_DATA_CHECK seconds.
+NO_DATA_AFTER = 5 * 60
+NO_DATA_CHECK = 30
+NO_DATA_SAVE_EVERY = 60
 
 PROTECTION_HINTS = {
     "Cell under-voltage": "A cell is too low: the battery is flat.",
@@ -191,6 +200,7 @@ class LivGuardAlerts:
         self._clock = time.time
         self._send_lock = asyncio.Lock()
         self._unsub_summary: CALLBACK_TYPE | None = None
+        self._unsub_watchdog: CALLBACK_TYPE | None = None
         self._last_data: dict[str, Any] | None = None
         # Saved across restarts.
         self._outage: dict[str, Any] | None = None
@@ -198,6 +208,10 @@ class LivGuardAlerts:
         self._trips: dict[str, Any] | None = None
         self._last_warning_sent: float | None = None
         self._last_outage: dict[str, Any] | None = None
+        self._last_data_at: float | None = None  # last fresh reading (wall clock)
+        self._last_charge: str | None = None
+        self._no_data_sent: float | None = None  # when the "no data" alert went out
+        self._data_saved_at = 0.0
         # Only in memory.
         self._neg_since: float | None = None
         self._pos_since: float | None = None
@@ -221,6 +235,13 @@ class LivGuardAlerts:
         self._trips = saved.get("trips")
         self._last_warning_sent = saved.get("last_warning_sent")
         self._last_outage = saved.get("last_outage")
+        self._last_data_at = saved.get("last_data_at")
+        self._last_charge = saved.get("last_charge")
+        self._no_data_sent = saved.get("no_data_sent")
+        if self._unsub_watchdog is None:
+            self._unsub_watchdog = async_track_time_interval(
+                self.hass, self._watchdog, timedelta(seconds=NO_DATA_CHECK)
+            )
 
     @callback
     def set_options(self, options: dict[str, Any]) -> None:
@@ -242,6 +263,9 @@ class LivGuardAlerts:
         if self._unsub_summary:
             self._unsub_summary()
             self._unsub_summary = None
+        if self._unsub_watchdog:
+            self._unsub_watchdog()
+            self._unsub_watchdog = None
         await self._store.async_save(self._state())
 
     @property
@@ -280,6 +304,9 @@ class LivGuardAlerts:
             "trips": self._trips,
             "last_warning_sent": self._last_warning_sent,
             "last_outage": self._last_outage,
+            "last_data_at": self._last_data_at,
+            "last_charge": self._last_charge,
+            "no_data_sent": self._no_data_sent,
         }
 
     def _save(self) -> None:
@@ -320,6 +347,54 @@ class LivGuardAlerts:
                     _LOGGER.info("Couldn't reach Telegram (%s), trying again in %s s", err, delay)
                     await asyncio.sleep(delay)
 
+    # ---- no data from the battery ----------------------------------------
+
+    @callback
+    def _watchdog(self, _now: datetime | None = None) -> None:
+        self.check_no_data()
+
+    @callback
+    def check_no_data(self) -> None:
+        """Alert once when there has been no fresh reading for NO_DATA_AFTER.
+
+        Runs on a timer, and on every failed set-up attempt (when the integration
+        can't start because the battery is out of reach), so it works even when
+        no readings arrive at all.
+        """
+        last = self._last_data_at
+        if last is None or self._no_data_sent is not None:
+            return
+        now = self._clock()
+        if now - last < NO_DATA_AFTER:
+            return
+        self._no_data_sent = now
+        self._save()
+        when = dt_util.as_local(dt_util.utc_from_timestamp(last)).strftime("%H:%M")
+        charge = f", battery at {self._last_charge}" if self._last_charge else ""
+        self._send(
+            ALERT_NO_DATA,
+            f"📵 No data from the inverter battery for {_fmt_minutes(int((now - last) // 60))} "
+            f"(last reading at {when}{charge}). Home Assistant can't reach it over Bluetooth: "
+            "check the ESP32 proxy has power and Wi-Fi, and that the LivMonitor app isn't connected.",
+        )
+
+    def _data_arrived(self, d: dict[str, Any], now: float) -> None:
+        if self._no_data_sent is not None:
+            gap = now - (self._last_data_at or now)
+            self._no_data_sent = None
+            self._send(
+                ALERT_NO_DATA,
+                f"📶 Battery data is back after {_fmt_minutes(max(int(gap // 60), 1))}. "
+                f"Battery at {self._charge(d)}.",
+            )
+            self._data_saved_at = 0.0
+        self._last_data_at = now
+        if d.get("soc") is not None:
+            self._last_charge = self._charge(d)
+        if now - self._data_saved_at >= NO_DATA_SAVE_EVERY:
+            self._data_saved_at = now
+            self._save()
+
     # ---- readings -----------------------------------------------------
 
     @callback
@@ -334,6 +409,7 @@ class LivGuardAlerts:
             return  # the coordinator is repeating the last reading during a Bluetooth blip
         self._last_data = data
         now = self._clock()
+        self._data_arrived(data, now)
         try:
             self._power(data, now)
             self._flag_changes(data, now)

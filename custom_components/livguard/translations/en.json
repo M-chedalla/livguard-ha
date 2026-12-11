@@ -44,7 +44,8 @@
               "alert_warnings": "Battery warnings",
               "alert_cell_balancing": "Cell balancing started and finished",
               "alert_daily_summary": "Daily protection-trip summary",
-              "summary_time": "Daily summary time"
+              "summary_time": "Daily summary time",
+              "alert_no_data": "No data from the battery for 5 minutes"
             },
             "data_description": {
               "alert_power_cut": "When the battery has been supplying power for 20 seconds (mains is off).",
@@ -54,7 +55,8 @@
               "alert_warnings": "When a warning lasts a minute. At most one every 30 minutes.",
               "alert_daily_summary": "Lists protection trips logged by the battery since the last summary. Nothing is sent if there were none.",
               "alert_load_changes": "Compares the Average load with the last one reported, once it has been steady for 30 seconds: one message per change, none for short spikes.",
-              "load_change_step": "For example 50: an alert at +50 W or -50 W from the last reported load."
+              "load_change_step": "For example 50: an alert at +50 W or -50 W from the last reported load.",
+              "alert_no_data": "When Home Assistant hasn't had a reading from the battery for 5 minutes (Bluetooth, the ESP32 proxy or the battery out of reach), and again when readings come back."
             }
           }
         }

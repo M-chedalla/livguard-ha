@@ -194,6 +194,7 @@ Configure → Telegram alerts**:
 | Protections and faults | As soon as the battery switches a protection on (over-current, too hot, …) or reports a fault, and when it clears |
 | Warnings | A battery warning that lasts a minute; at most one every 30 minutes |
 | Cell balancing | When a balancing run starts and finishes, with all cell voltages |
+| No battery data | No reading from the battery for 5 minutes (Bluetooth, an ESP32 proxy or the battery out of reach), even when Home Assistant can't set the integration up; and again when readings come back |
 | Daily summary | At a time you choose (default 21:00): protection trips the battery logged since the last summary, if any |
 
 If Telegram can't be reached when an alert is due (the internet often blips in a

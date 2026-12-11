@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 
 from .alerts import LivGuardAlerts
 from .coordinator import LivGuardCoordinator
@@ -32,7 +33,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: LivGuardConfigEntry) -> 
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     entry.async_on_unload(async_setup_history_trim(hass, entry))
 
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        # Home Assistant retries the set-up on its own. Meanwhile, tell the user if
+        # the battery has been out of reach for too long (the timer stops with
+        # this failed attempt, so check here too).
+        alerts.check_no_data()
+        raise
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
