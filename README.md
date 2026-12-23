@@ -98,7 +98,7 @@ Readings update every 8 seconds.
 |---|---|
 | Charge, Charge (precise) | Same % as the app; the precise one has two decimals |
 | Voltage, Current, Power | Current and power are negative while discharging |
-| Average load | The load on the battery during a power cut, averaged over the last minute. Backup time, the dashboard and every Telegram alert use this same figure, so the numbers always match |
+| Average load | The load on the battery during a power cut, averaged over the last minute. Backup time and every Telegram alert use this same figure, so the numbers always match |
 | State | idle, charging, fully charged, discharging, … |
 | Time to full, Backup time left | Minutes; the `display` attribute shows "45 min" or "19 h 21 min". Backup time left is estimated by the integration (see below); the battery's own figure is a diagnostic sensor |
 | Remaining capacity, Health, Cycles | |
@@ -119,23 +119,6 @@ going out".
 **Apple Home:** add *Power cut* to the HomeKit Bridge integration. Apple Home
 shows it as a contact sensor (open during a power cut) with the battery level,
 charging state and low-battery warning attached.
-
-## Dashboard
-
-[`dashboard/livguard-dashboard.yaml`](dashboard/livguard-dashboard.yaml) is a
-ready-made dashboard: charge gauge and live tiles, 24 h charge and power graph,
-energy charged and used (today, per hour, per day), power cuts (now / last one,
-7-day timeline, log), health and temperatures, and all 8 cells with bars.
-
-1. **Settings → Dashboards → Add dashboard → New dashboard from scratch**,
-   name it (for example *Inverter battery*) and open it.
-2. Click the **pencil** (edit), then **⋮ → Raw configuration editor**.
-3. Replace everything with the contents of `livguard-dashboard.yaml` and
-   click **Save**.
-
-It uses the default entity IDs (`sensor.livguard_battery_…`). If you renamed
-the device, search-and-replace `livguard_battery_` first. The energy charts
-fill in from the day you install.
 
 ## Backup time estimate
 
