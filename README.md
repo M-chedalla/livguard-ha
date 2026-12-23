@@ -193,6 +193,7 @@ Configure → Telegram alerts**:
 | Battery level | During a power cut, once per level you choose (default 40, 30, 25, 20, 15, 10, 5%) |
 | Protections and faults | As soon as the battery switches a protection on (over-current, too hot, …) or reports a fault, and when it clears |
 | Warnings | A battery warning that lasts a minute; at most one every 30 minutes |
+| Early signs of a failing cell | See [below](#early-signs-of-a-failing-cell) |
 | Cell balancing | When a balancing run starts and finishes, with all cell voltages |
 | No battery data | No reading from the battery for 5 minutes (Bluetooth, an ESP32 proxy or the battery out of reach), even when Home Assistant can't set the integration up; and again when readings come back |
 | Daily summary | At a time you choose (default 21:00): protection trips the battery logged since the last summary, if any |
@@ -203,6 +204,32 @@ that goes out late says when it was due.
 
 Leave **Send a test message now** ticked to check it works. Change any of this
 later the same way; changes apply straight away.
+
+### Early signs of a failing cell
+
+| Sign | Watch | Urgent |
+|---|---|---|
+| Temperature | 40 °C | 50 °C |
+| Heating up, in 10 minutes | 5 °C | 10 °C |
+| Gap between the temperature probes | 5 °C | 10 °C |
+| Highest cell | 3.60 V | 3.65 V |
+| Lowest cell | 3.00 V | 2.80 V |
+| Cells apart while discharging (20–95% charge) | 30 mV | 60 mV |
+| One cell drops below the others within a minute, load steady | | 50 mV |
+| One cell lower than the others when full (24 h average) | 30 mV | 60 mV |
+| One cell's resistance above the others | 0.33 mΩ | 0.66 mΩ |
+| Battery health | 90% | 80% |
+
+The signs come from published work on LFP cells, such as
+[this study of 29 returned 8-cell systems](https://arxiv.org/abs/2406.19015). The limits
+are our own, set just outside what a healthy 150 Ah battery shows. Resistance is worked out
+from jumps in current of 5 A or more and needs 12 of them, so it can take weeks or months to start.
+An urgent sign that goes on is repeated three times, half an hour apart, then every 6 hours.
+If contact is lost after a sign of heat or odd voltage, you are told after 2 minutes instead of 5.
+
+**This is not a safety device.** Two probes can't see every cell, nothing here measures gas or
+swelling, and a fast failure can beat it. Fit a smoke alarm and a combustible-gas alarm that work
+without Home Assistant.
 
 Example messages:
 

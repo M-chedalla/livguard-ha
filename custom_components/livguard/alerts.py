@@ -27,6 +27,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, FAULT_NAMES, PROTECTION_NAMES, WARNING_NAMES
+from .health import URGENT, Event, HealthMonitor
 from .protocol import TRIP_COUNTERS
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ ALERT_WARNINGS = "alert_warnings"
 ALERT_BALANCING = "alert_cell_balancing"
 ALERT_SUMMARY = "alert_daily_summary"
 ALERT_NO_DATA = "alert_no_data"
+ALERT_HEALTH = "alert_battery_health"
 ALERT_KEYS = (
     ALERT_POWER_CUT,
     ALERT_RESTORED,
@@ -55,6 +57,7 @@ ALERT_KEYS = (
     ALERT_LEVELS,
     ALERT_PROTECTIONS,
     ALERT_WARNINGS,
+    ALERT_HEALTH,
     ALERT_BALANCING,
     ALERT_NO_DATA,
     ALERT_SUMMARY,
@@ -90,7 +93,53 @@ SEND_RETRY_DELAYS = (30, 60, 120, 300)
 # proxy or the battery itself is unreachable). Checked every NO_DATA_CHECK seconds.
 NO_DATA_AFTER = 5 * 60
 NO_DATA_CHECK = 30
+# Sooner when the last readings showed something dangerous (heat, odd voltages).
+NO_DATA_AFTER_DANGER = 2 * 60
 NO_DATA_SAVE_EVERY = 60
+
+# Battery health signs (see health.py): what happened, and what to do about it.
+HEALTH_TEXT = {
+    "hot": "The battery is hot: {v:.0f} °C",
+    "heating_fast": "The battery is heating up fast: +{v:.0f} °C in 10 minutes",
+    "probe_gap": "One side of the battery is {v:.0f} °C hotter than the other",
+    "cell_high": "Cell {c} is too high: {v:.3f} V",
+    "cell_low": "Cell {c} is too low: {v:.3f} V",
+    "spread_load": "Cell {c} is falling behind under load: cells are {v:.0f} mV apart",
+    "sudden_drop": "Cell {c} suddenly dropped {v:.0f} mV below the others, with no change in load",
+    "low_at_full": "Cell {c} sits {v:.0f} mV below the others at full charge (24 h average)",
+    "resistance": "Cell {c} has {v:.2f} mΩ more resistance than the others",
+    "health": "Battery health is down to {v:.0f}%",
+}
+HEALTH_ADVICE = {
+    "hot": ("Check that it has air around it.", "Cut the load and the charging if you can do it safely."),
+    "heating_fast": ("Keep an eye on it.", "Cut the load and the charging if you can do it safely."),
+    "probe_gap": ("One part is working harder: keep an eye on it.", "One cell may be overheating."),
+    "cell_high": ("Watch whether it goes higher while charging.", "Stop charging: switch off the mains to the inverter."),
+    "cell_low": ("Reduce the load.", "Switch off the load now: running a cell flat damages it for good."),
+    "spread_load": ("Often the first sign of a weak cell.", "A cell is weak: contact LivGuard."),
+    "sudden_drop": ("", "This can be a short inside the cell. Stop charging if you can do it safely, and contact LivGuard."),
+    "low_at_full": ("It may be losing charge by itself. Watch whether it grows.", "It is losing charge by itself: contact LivGuard."),
+    "resistance": ("An early sign of a wearing cell, usually months ahead.", "The cell is wearing out: contact LivGuard."),
+    "health": ("Normal ageing, but worth noting.", "This is the usual end of life: plan a replacement."),
+}
+HEALTH_OVER = {
+    "hot": "temperature is back to normal",
+    "heating_fast": "no longer heating up fast",
+    "probe_gap": "temperatures are even again",
+    "cell_high": "cell voltage is no longer too high",
+    "cell_low": "cell voltage is no longer too low",
+    "spread_load": "cells are close together again under load",
+    "sudden_drop": "the cell is level with the others again. Still worth reporting to LivGuard",
+    "low_at_full": "the cell is level with the others again",
+    "resistance": "the cell's resistance is in line with the others again",
+    "health": "health reading has recovered",
+}
+# A failing LFP cell gives off flammable gas, often before any flame.
+HEALTH_ESCAPE = (
+    "If you see swelling or smoke, hear hissing, or notice a sweet solvent smell: get everyone out, "
+    "don't open the battery or switch anything near it, and call the fire service."
+)
+HEALTH_FIRE_RISK = ("hot", "heating_fast", "probe_gap", "cell_high", "sudden_drop")
 
 PROTECTION_HINTS = {
     "Cell under-voltage": "A cell is too low: the battery is flat.",
@@ -212,7 +261,9 @@ class LivGuardAlerts:
         self._last_charge: str | None = None
         self._no_data_sent: float | None = None  # when the "no data" alert went out
         self._data_saved_at = 0.0
+        self._health = HealthMonitor()
         # Only in memory.
+        self._health_seen: str | None = None
         self._neg_since: float | None = None
         self._pos_since: float | None = None
         self._flags: dict[str, list[str]] = {}
@@ -238,6 +289,7 @@ class LivGuardAlerts:
         self._last_data_at = saved.get("last_data_at")
         self._last_charge = saved.get("last_charge")
         self._no_data_sent = saved.get("no_data_sent")
+        self._health = HealthMonitor(saved.get("health"))
         if self._unsub_watchdog is None:
             self._unsub_watchdog = async_track_time_interval(
                 self.hass, self._watchdog, timedelta(seconds=NO_DATA_CHECK)
@@ -307,6 +359,7 @@ class LivGuardAlerts:
             "last_data_at": self._last_data_at,
             "last_charge": self._last_charge,
             "no_data_sent": self._no_data_sent,
+            "health": self._health.state(),
         }
 
     def _save(self) -> None:
@@ -365,12 +418,21 @@ class LivGuardAlerts:
         if last is None or self._no_data_sent is not None:
             return
         now = self._clock()
-        if now - last < NO_DATA_AFTER:
+        danger = self._health.danger if self._on(ALERT_HEALTH) else []
+        if now - last < (NO_DATA_AFTER_DANGER if danger else NO_DATA_AFTER):
             return
         self._no_data_sent = now
         self._save()
         when = dt_util.as_local(dt_util.utc_from_timestamp(last)).strftime("%H:%M")
         charge = f", battery at {self._last_charge}" if self._last_charge else ""
+        if danger:
+            seen = self._health_seen or "The last readings were not normal"
+            self._send(
+                ALERT_HEALTH,
+                f"🚨 Lost contact with the battery just after a danger sign (last reading at {when}{charge}).\n"
+                f"Before that: {seen}.\nGo and check on it, from a distance first. {HEALTH_ESCAPE}",
+            )
+            return
         self._send(
             ALERT_NO_DATA,
             f"📵 No data from the inverter battery for {_fmt_minutes(int((now - last) // 60))} "
@@ -418,6 +480,27 @@ class LivGuardAlerts:
             self._first_trip_snapshot(data, now)
         except Exception:  # never let an alert bug break the sensors
             _LOGGER.exception("LivGuard alert check failed")
+        try:
+            for event in self._health.process(data, now):
+                self._health_event(event, data)
+        except Exception:
+            _LOGGER.exception("LivGuard health check failed")
+
+    # Battery health: early signs of a failing cell (health.py).
+    def _health_event(self, e: Event, d: dict[str, Any]) -> None:
+        self._save()
+        if e.level == 0:
+            self._send(ALERT_HEALTH, f"✅ Battery health: {HEALTH_OVER[e.rule]}.\n{self._vitals(d)}")
+            return
+        what = HEALTH_TEXT[e.rule].format(v=e.value, c=e.cell)
+        self._health_seen = what
+        urgent = e.level == URGENT
+        head = ("🚨 STILL URGENT: " if e.repeat else "🚨 URGENT: ") if urgent else "🩺 Battery health: "
+        lines = [f"{head}{what}.", HEALTH_ADVICE[e.rule][1 if urgent else 0]]
+        if urgent and e.rule in HEALTH_FIRE_RISK:
+            lines.append(HEALTH_ESCAPE)
+        lines.append(self._vitals(d))
+        self._send(ALERT_HEALTH, "\n".join(lines))
 
     def _charge(self, d: dict[str, Any]) -> str:
         if d.get("soc_precise") is not None:
